@@ -48,13 +48,13 @@ final class DebugToolsExposedRule extends AbstractPhpRule implements ProjectRule
     {
         $path = $context->file->relativePath;
 
-        if ($node instanceof Node\ArrayItem && $path === 'config/debugbar.php' && Code::arrayKey($node) === 'enabled' && Code::isTrue($node->value)) {
+        if ($node instanceof Node\ArrayItem && $path === 'config/debugbar.php' && Code::arrayKey($node) === 'enabled' && Code::isTrue($node->value) && $this->isTopLevel($node)) {
             $context->report($this, $node, 'Debugbar is enabled with a literal true, so it shows on every environment, production included.');
 
             return;
         }
 
-        if ($node instanceof Node\ArrayItem && $path === 'config/ignition.php' && Code::arrayKey($node) === 'enable_runnable_solutions' && Code::isTrue($node->value)) {
+        if ($node instanceof Node\ArrayItem && $path === 'config/ignition.php' && Code::arrayKey($node) === 'enable_runnable_solutions' && Code::isTrue($node->value) && $this->isTopLevel($node)) {
             $context->report($this, $node, 'Ignition runnable solutions are enabled with a literal true. They let the error page run code on the server.');
 
             return;
@@ -112,6 +112,15 @@ final class DebugToolsExposedRule extends AbstractPhpRule implements ProjectRule
                 }
             }
         }
+    }
+
+    /**
+     * An item of the array the config file returns, not of a nested one such
+     * as debugbar's 'storage' => ['enabled' => true].
+     */
+    private function isTopLevel(Node\ArrayItem $item): bool
+    {
+        return $item->getAttribute('parent')?->getAttribute('parent') instanceof Stmt\Return_;
     }
 
     private function alwaysTrue(Expr $callback): bool

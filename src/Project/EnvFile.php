@@ -74,20 +74,45 @@ final class EnvFile
      */
     public function isTemplate(): bool
     {
-        return (bool) preg_match('/^\.env\.(example|sample|dist|template|defaults?)$/i', $this->name());
+        return array_intersect($this->nameParts(), ['example', 'sample', 'dist', 'template', 'default', 'defaults', 'complete']) !== [];
     }
 
     /**
-     * Files for local tools and test runs, where debug settings are expected.
+     * Files for local tools, containers and test runs, where debug settings
+     * and throwaway keys are expected: .env.testing, .env.dusk.local,
+     * .env.dev.docker, .env.unit-tests and the like.
      */
     public function isDevelopmentOnly(): bool
     {
-        return (bool) preg_match('/^\.env\.(testing|test|dusk(\..+)?|local|ci|development|dev|docker)$/i', $this->name());
+        return ! $this->isProductionNamed() && array_intersect($this->nameParts(), [
+            'testing', 'test', 'tests', 'dusk', 'local', 'ci', 'development', 'dev', 'docker', 'unit', 'e2e',
+            'phpunit', 'pest', 'cypress', 'playwright', 'sail', 'lando', 'ddev', 'homestead', 'gitpod', 'codespaces',
+        ]) !== [];
+    }
+
+    /**
+     * Words in the file name after ".env": ".env.dusk.local" gives dusk and local.
+     *
+     * @return list<string>
+     */
+    private function nameParts(): array
+    {
+        return array_values(array_filter(preg_split('/[.\-_]+/', strtolower(substr($this->name(), 4))) ?: []));
     }
 
     public function isProductionNamed(): bool
     {
-        return (bool) preg_match('/^\.env\.(production|prod|live)$/i', $this->name());
+        return (bool) preg_match('/^\.env\.(production|prod|live|staging|stage)$/i', $this->name());
+    }
+
+    /**
+     * A real environment: .env itself or a production or staging file.
+     * Backups such as .env.bak and .env.old count too, they are copies of one.
+     */
+    public function isRealEnvironment(): bool
+    {
+        return $this->name() === '.env' || $this->isProductionNamed()
+            || (bool) preg_match('/^\.env\.(bak|backup|old|orig|save|swp|copy|\d+)$/i', $this->name());
     }
 
     /**

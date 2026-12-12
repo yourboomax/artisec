@@ -43,6 +43,12 @@ final class HardcodedSecretRule extends AbstractPhpRule implements ProjectRule
         }
 
         $token = SecretValue::knownToken($node->value);
+        $parent = $node->getAttribute('parent');
+
+        // Form placeholders and examples show the format on purpose.
+        if ($parent instanceof Node\ArrayItem && in_array(Code::arrayKey($parent), ['placeholder', 'example', 'hint', 'help', 'sample', 'description'], true)) {
+            return;
+        }
 
         if ($token !== null) {
             $context->report($this, $node, sprintf('A %s is hardcoded here.', $token), confidence: Confidence::High);
@@ -51,7 +57,7 @@ final class HardcodedSecretRule extends AbstractPhpRule implements ProjectRule
         }
 
         // Seeders and factories are full of demo passwords for local data.
-        if ($context->isDatabaseScript() || $context->file->isUnder('lang') || ! SecretValue::looksReal($node->value)) {
+        if ($context->isDatabaseScript() || $context->file->isUnder('lang') || $context->file->isUnder('resources/lang') || ! SecretValue::looksReal($node->value)) {
             return;
         }
 
@@ -130,7 +136,7 @@ final class HardcodedSecretRule extends AbstractPhpRule implements ProjectRule
             }
         }
 
-        $name = Names::storedAs($node);
+        $name = Names::directlyStoredAs($node);
 
         return $name !== null && SecretValue::isSecretName($name) ? $name : null;
     }

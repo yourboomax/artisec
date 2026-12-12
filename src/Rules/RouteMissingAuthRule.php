@@ -33,11 +33,17 @@ final class RouteMissingAuthRule extends AbstractRule implements ProjectRule
     /** URIs that are public on purpose. */
     private const PUBLIC_URI = '/(^|[\/._-])(login|logout|register|registration|signup|sign-up|signin|sign-in|password|forgot|reset|verify|verification|webhooks?|hooks?|callback|notify|notifications?|ipn|contact|newsletter|subscribe|unsubscribe|search|csrf-cookie|broadcasting|two-factor|2fa|otp|tokens?|oauth|auth|feedback|track|tracking|telemetry|livewire|_ignition|health|ping|cart|checkout|guest|public|locale|lang|language|cookie|consent|captcha|stripe|paypal|midtrans|xendit|tripay|duitku|github|gitlab|slack|telegram|whatsapp|mailgun|sendgrid|twilio|invitations?|magic-link|sso|saml|webauthn|passkeys?|confirm)([\/._-]|$)/i';
 
+    /** Controller names that are public on purpose. */
+    private const PUBLIC_CONTROLLER = '/(Login|Logout|Register|Registration|Password|Auth|Webhook|Callback|Verif|Session|Signup|SignUp|Oauth|OAuth|Socialite|Saml|Sso|Contact|Newsletter|Subscribe|Unsubscribe|Invitation)/';
+
     /** Calls in a controller action or closure that show an access check. */
     private const ACCESS_CHECK_CALLS = ['authorize', 'authorizeforuser', 'authorizeresource', 'can', 'cannot', 'cant', 'allows', 'denies', 'check', 'inspect', 'user', 'id', 'guest', 'abort_if', 'abort_unless', 'hasrole', 'hasanyrole', 'haspermissionto', 'isadmin'];
 
     /** @var array<string, array{all: bool, only: list<string>|null, except: list<string>}|null> */
     private array $controllers = [];
+
+    /** @var array<string, list<string>> */
+    private array $groups = [];
 
     protected function describe(): RuleMeta
     {
@@ -62,27 +68,31 @@ final class RouteMissingAuthRule extends AbstractRule implements ProjectRule
             return;
         }
 
-        $protectedFiles = $this->filesLoadedWithAuth($project, $routeFiles);
+        $this->groups = $this->middlewareGroups($project);
+        $fileMiddleware = $this->fileMiddleware($project, $routeFiles);
 
         foreach ($routeFiles as $file) {
             $ast = $file->ast();
+            $base = $fileMiddleware[$file->relativePath] ?? [];
 
-            if ($ast === null || isset($protectedFiles[$file->relativePath])) {
+            if ($ast === null || $this->isProtective($base) || in_array($file->basename(), ['channels.php', 'console.php'], true)) {
                 continue;
             }
 
-            $this->walk($ast, [], null, $file, $project, $findings);
+            $this->walk($ast, $base, null, $file, $project, $findings);
         }
     }
 
     /**
-     * Route files loaded inside an auth group, from bootstrap/app.php, a
-     * service provider, or another route file.
+     * Middleware each route file is loaded with, from bootstrap/app.php
+     * (withRouting and then callbacks), route service providers and route
+     * files that load other route files. web.php and api.php fall back to
+     * the web and api groups, as in a default Laravel app.
      *
      * @param  list<SourceFile>  $routeFiles
-     * @return array<string, true>
+     * @return array<string, list<string>>
      */
-    private function filesLoadedWithAuth(Project $project, array $routeFiles): array
+    private function fileMiddleware(Project $project, array $routeFiles): array
     {
         $loaders = $routeFiles;
         foreach (['bootstrap/app.php', 'app/Providers/RouteServiceProvider.php', 'app/Providers/AppServiceProvider.php'] as $path) {
@@ -92,24 +102,78 @@ final class RouteMissingAuthRule extends AbstractRule implements ProjectRule
             }
         }
 
-        $protected = [];
+        $middleware = ['routes/web.php' => ['web'], 'routes/api.php' => ['api']];
         $finder = new NodeFinder;
 
         foreach ($loaders as $loader) {
             foreach ($finder->findInstanceOf($loader->ast() ?? [], Expr\MethodCall::class) as $call) {
-                if (Code::methodName($call) !== 'group') {
-                    continue;
+                $name = Code::methodName($call);
+
+                if ($name === 'group') {
+                    $target = $this->routeFilePath(Code::arg($call, 0), $loader);
+
+                    if ($target !== null) {
+                        $middleware[$target] = $this->chainMiddleware($call);
+                    }
                 }
 
-                $target = $this->routeFilePath(Code::arg($call, 0), $loader);
+                if ($name === 'withrouting') {
+                    foreach (['web', 'api'] as $group) {
+                        $target = $this->routeFilePath(Code::arg($call, 99, $group), $loader);
 
-                if ($target !== null && $this->isProtective($this->chainMiddleware($call))) {
-                    $protected[$target] = true;
+                        if ($target !== null) {
+                            $middleware[$target] = [$group];
+                        }
+                    }
                 }
             }
         }
 
-        return $protected;
+        return $middleware;
+    }
+
+    /**
+     * Middleware groups from app/Http/Kernel.php (Laravel 10 and older) and
+     * from $middleware->group() and friends in bootstrap/app.php.
+     *
+     * @return array<string, list<string>>
+     */
+    private function middlewareGroups(Project $project): array
+    {
+        $groups = [];
+        $finder = new NodeFinder;
+
+        foreach ($finder->findInstanceOf($project->file('app/Http/Kernel.php')?->ast() ?? [], Node\PropertyItem::class) as $property) {
+            if ($property->name->toString() === 'middlewareGroups' && $property->default instanceof Expr\Array_) {
+                foreach ($property->default->items as $item) {
+                    $group = $item !== null ? Code::arrayKey($item) : null;
+                    if ($group !== null) {
+                        $groups[$group] = $this->middlewareValues($item?->value);
+                    }
+                }
+            }
+        }
+
+        foreach ($finder->findInstanceOf($project->file('bootstrap/app.php')?->ast() ?? [], Expr\MethodCall::class) as $call) {
+            $name = Code::methodName($call);
+
+            if (in_array($name, ['group', 'appendtogroup', 'prependtogroup'], true) && Code::variableName($call->var) === 'middleware') {
+                $group = Code::stringValue(Code::arg($call, 0));
+                if ($group !== null) {
+                    $groups[$group] = [...($name === 'group' ? [] : $groups[$group] ?? []), ...$this->middlewareValues(Code::arg($call, 1))];
+                }
+            }
+
+            if (in_array($name, ['web', 'api'], true) && Code::variableName($call->var) === 'middleware') {
+                $groups[$name] = [
+                    ...$groups[$name] ?? [],
+                    ...$this->middlewareValues(Code::arg($call, 0, 'append')),
+                    ...$this->middlewareValues(Code::arg($call, 1, 'prepend')),
+                ];
+            }
+        }
+
+        return $groups;
     }
 
     /**
@@ -201,6 +265,11 @@ final class RouteMissingAuthRule extends AbstractRule implements ProjectRule
         }
 
         [$class, $methods, $closure] = $this->action($verb, $definition, $controller, $file);
+
+        // LoginController, WebhookController and friends are public by design.
+        if ($class !== null && preg_match(self::PUBLIC_CONTROLLER, $this->shortName($class))) {
+            return;
+        }
 
         if ($closure !== null && $this->hasAccessCheck($closure)) {
             return;
@@ -613,6 +682,13 @@ final class RouteMissingAuthRule extends AbstractRule implements ProjectRule
      */
     private function isProtective(array $middleware): bool
     {
+        // A group name such as "api" stands for the middleware inside it.
+        foreach ($middleware as $name) {
+            if (isset($this->groups[$name])) {
+                array_push($middleware, ...array_diff($this->groups[$name], [$name]));
+            }
+        }
+
         foreach ($middleware as $name) {
             if (stripos($name, 'csrf') === false && preg_match(self::PROTECTIVE, $name)) {
                 return true;

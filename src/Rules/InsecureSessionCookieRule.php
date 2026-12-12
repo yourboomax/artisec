@@ -49,13 +49,19 @@ final class InsecureSessionCookieRule extends AbstractPhpRule implements Project
 
         $key = Code::arrayKey($node);
         $value = $this->effectiveValue($node->value);
+        $fromEnv = $this->isEnv($node->value);
+
+        // A default in env('X', false) only applies when the server does not
+        // set X, so it is a weaker signal than a hardcoded value.
+        $how = $fromEnv ? 'defaults to' : 'is hardcoded to';
+        $confidence = $fromEnv ? Confidence::Low : null;
 
         if ($key === 'http_only' && Code::isFalse($value)) {
-            $context->report($this, $node, '"http_only" => false lets JavaScript read the session cookie, so any XSS can steal sessions.', Severity::High);
+            $context->report($this, $node, sprintf('"http_only" %s false, which lets JavaScript read the session cookie, so any XSS can steal sessions.', $how), Severity::High, $confidence);
         } elseif ($key === 'secure' && Code::isFalse($value)) {
-            $context->report($this, $node, '"secure" => false sends the session cookie over plain HTTP in every environment.', confidence: Confidence::Medium);
+            $context->report($this, $node, sprintf('"secure" %s false, which sends the session cookie over plain HTTP.', $how), confidence: $fromEnv ? Confidence::Low : Confidence::Medium);
         } elseif ($key === 'same_site' && strtolower((string) Code::stringValue($value)) === 'none') {
-            $context->report($this, $node, '"same_site" => "none" sends the session cookie on requests from other sites, which removes a layer of CSRF protection.');
+            $context->report($this, $node, sprintf('"same_site" %s "none", which sends the session cookie on requests from other sites and removes a layer of CSRF protection.', $how), confidence: $confidence);
         }
     }
 
@@ -78,6 +84,13 @@ final class InsecureSessionCookieRule extends AbstractPhpRule implements Project
                 $findings->report($this, $env->relativePath, $env->line('SESSION_SAME_SITE'), sprintf('SESSION_SAME_SITE=none in %s sends the session cookie on cross site requests.', $env->name()));
             }
         }
+    }
+
+    private function isEnv(Expr $value): bool
+    {
+        $value = $value instanceof Expr\Cast\Bool_ ? $value->expr : $value;
+
+        return $value instanceof Expr\FuncCall && Code::funcName($value) === 'env';
     }
 
     /**

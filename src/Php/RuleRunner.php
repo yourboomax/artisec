@@ -62,6 +62,11 @@ final class RuleRunner extends NodeVisitorAbstract
             $this->context->enterFunction($node);
         } elseif ($node instanceof Stmt\Foreach_) {
             $this->context->taint->handleForeach($node);
+        } elseif ($node instanceof Expr\FuncCall || $node instanceof Expr\StaticCall) {
+            $this->context->taint->handleGuard($node);
+            $this->context->taint->handleValidation($node);
+        } elseif ($node instanceof Expr\MethodCall) {
+            $this->context->taint->handleValidation($node);
         }
 
         foreach ($this->rules as $rule) {

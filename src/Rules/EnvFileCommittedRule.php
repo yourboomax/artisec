@@ -36,12 +36,18 @@ final class EnvFileCommittedRule extends AbstractRule implements ProjectRule
                 continue;
             }
 
-            if ($env->isTemplate()) {
+            if ($env->isTemplate() || $env->isDevelopmentOnly()) {
                 continue;
             }
 
             if ($project->git->isTracked($env->relativePath)) {
                 $secrets = $this->secretKeys($env);
+
+                // An oddly named committed file without secrets is most
+                // likely documentation, such as a list of optional settings.
+                if ($secrets === [] && ! $env->isRealEnvironment()) {
+                    continue;
+                }
 
                 $findings->report(
                     $this,
@@ -77,7 +83,10 @@ final class EnvFileCommittedRule extends AbstractRule implements ProjectRule
         $keys = [];
 
         foreach ($env->entries() as $key => $entry) {
-            if ($entry['value'] !== '' && ($key === 'APP_KEY' || SecretValue::isSecretName($key) || SecretValue::knownToken($entry['value']) !== null)) {
+            $value = $entry['value'];
+            $isSecret = $key === 'APP_KEY' ? strlen($value) >= 16 : SecretValue::isSecretName($key) && SecretValue::looksReal($value);
+
+            if ($value !== '' && ($isSecret || SecretValue::knownToken($value) !== null)) {
                 $keys[] = $key;
             }
         }

@@ -118,9 +118,13 @@ final class PhpContext
         return $this->functions === [] ? null : $this->functions[array_key_last($this->functions)];
     }
 
+    /**
+     * HTTP route files. channels.php and console.php hold broadcast and
+     * artisan closures, whose arguments do not come from a URL.
+     */
     public function isRoutesFile(): bool
     {
-        return $this->file->isUnder('routes');
+        return $this->file->isUnder('routes') && ! in_array($this->file->basename(), ['channels.php', 'console.php'], true);
     }
 
     public function isConfigFile(): bool
@@ -135,6 +139,16 @@ final class PhpContext
     public function isDatabaseScript(): bool
     {
         return $this->file->isUnder('database');
+    }
+
+    /**
+     * Code only a developer or operator runs: artisan commands, migrations,
+     * seeders and scripts in the project root. Their input is trusted, so
+     * guesses about unknown variables are skipped there.
+     */
+    public function isOperatorCode(): bool
+    {
+        return $this->isDatabaseScript() || $this->file->isUnder('app/Console') || ! str_contains($this->file->relativePath, '/');
     }
 
     /**

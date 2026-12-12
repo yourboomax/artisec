@@ -65,11 +65,11 @@ final class SqlInjectionRule extends AbstractPhpRule
             return;
         }
 
-        if (! DynamicString::isBuilt($argument)) {
+        if (! DynamicString::isBuilt($argument) || $context->isOperatorCode()) {
             return;
         }
 
-        $parts = DynamicString::unsafeParts($argument, $context->taint->isConstantValue(...));
+        $parts = DynamicString::unsafeParts($argument, fn (Expr $part): bool => $this->isKnownSafe($part, $context));
 
         if ($parts !== []) {
             $context->report(
@@ -155,5 +155,19 @@ final class SqlInjectionRule extends AbstractPhpRule
         $argument = Code::arg($call, 0);
 
         return $argument !== null ? [$method, $argument] : null;
+    }
+
+    /**
+     * Fixed values, and input that was validated or sanitized for this sink.
+     */
+    private function isKnownSafe(Expr $part, PhpContext $context): bool
+    {
+        if ($context->taint->isConstantValue($part)) {
+            return true;
+        }
+
+        $taint = $context->taint->of($part);
+
+        return $taint !== null && $taint->isSanitizedFor(Sink::Sql);
     }
 }

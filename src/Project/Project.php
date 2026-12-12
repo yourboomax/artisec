@@ -28,6 +28,9 @@ final class Project
     /** @var array<string, mixed>|false|null */
     private array|false|null $composerJson = null;
 
+    /** @var array<string, true>|false|null */
+    private array|false|null $routeParameters = null;
+
     public function __construct(string $root, public readonly Config $config = new Config, ?Git $git = null)
     {
         $real = realpath($root);
@@ -137,6 +140,38 @@ final class Project
     }
 
     /**
+     * Names used as {placeholders} in route URIs, plus names Laravel fills
+     * by position from resource routes. Null when the project has no route
+     * files to read, so callers cannot tell.
+     *
+     * @return array<string, true>|null
+     */
+    public function routeParameterNames(): ?array
+    {
+        if ($this->routeParameters === null) {
+            $names = [];
+            $found = false;
+
+            foreach ($this->phpFiles() as $file) {
+                if (! $file->isUnder('routes')) {
+                    continue;
+                }
+
+                $found = true;
+                preg_match_all('/\{(\w+)\??\}/', $file->contents(), $matches);
+                foreach ($matches[1] as $name) {
+                    $names[$name] = true;
+                    $names[lcfirst(str_replace('_', '', ucwords($name, '_')))] = true;
+                }
+            }
+
+            $this->routeParameters = $found ? $names + array_fill_keys(['id', 'slug', 'uuid', 'key', 'name', 'token', 'hash', 'code', 'username'], true) : false;
+        }
+
+        return $this->routeParameters === false ? null : $this->routeParameters;
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     public function composerJson(): ?array
@@ -151,6 +186,11 @@ final class Project
 
     public function isExcluded(string $relativePath): bool
     {
+        // Dependencies are skipped at any depth, packages/foo/vendor included.
+        if (preg_match('#(^|/)(vendor|node_modules)(/|$)#', $relativePath)) {
+            return true;
+        }
+
         foreach ([...Config::ALWAYS_EXCLUDED, ...$this->config->exclude] as $pattern) {
             if ($pattern === '') {
                 continue;

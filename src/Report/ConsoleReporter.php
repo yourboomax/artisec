@@ -100,6 +100,10 @@ final class ConsoleReporter implements Reporter
             $output->writeln(' <fg=gray>Not shown: '.implode(' · ', $suppressed).'</>');
         }
 
+        if ($result->belowConfidence > 0) {
+            $output->writeln(' <fg=gray>Low confidence findings are heuristics for review. Show them with --min-confidence=low.</>');
+        }
+
         foreach ($result->notices as $notice) {
             $output->writeln(' <fg=yellow>Note:</> '.OutputFormatter::escape($notice));
         }

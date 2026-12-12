@@ -10,6 +10,7 @@ use PhpParser\Node\Scalar;
 use PhpParser\Node\Stmt;
 use Yourboomax\SecurityScanner\Php\Code;
 use Yourboomax\SecurityScanner\Php\PhpContext;
+use Yourboomax\SecurityScanner\Rules\Support\UrlTarget;
 
 /**
  * Follows user input through simple assignments inside one function body.
@@ -39,9 +40,6 @@ final class TaintTracker
 
     /** Request methods that return an array of fields rather than one value. */
     private const ARRAY_METHODS = ['all', 'only', 'except', 'validated', 'validate', 'validatewithbag', 'safe', 'collect', 'keys', 'toarray', 'array', 'fluent'];
-
-    /** Request parameter bags reachable as properties. */
-    private const REQUEST_BAGS = ['query', 'request', 'cookies', 'headers', 'server', 'json'];
 
     /** Superglobals that are user input. */
     private const SUPERGLOBALS = ['_GET', '_POST', '_REQUEST', '_COOKIE', '_FILES'];
@@ -76,6 +74,28 @@ final class TaintTracker
         'random_int', 'mt_rand', 'rand', 'str_slug', 'array_sum', 'array_product', 'json_validate', 'route',
     ];
 
+    /** Functions that always return a number or a boolean. */
+    private const NUMERIC_FUNCTIONS = [
+        'intval', 'floatval', 'boolval', 'abs', 'count', 'sizeof', 'strlen', 'mb_strlen', 'round', 'floor', 'ceil',
+        'max', 'min', 'number_format', 'array_sum', 'time', 'crc32', 'random_int',
+    ];
+
+    /** Validation rules after which a field can no longer carry an injection payload. */
+    private const SAFE_VALIDATION_RULES = [
+        'integer', 'int', 'numeric', 'boolean', 'bool', 'digits', 'digits_between', 'decimal', 'uuid', 'ulid', 'date',
+        'date_format', 'date_equals', 'in', 'enum', 'ip', 'ipv4', 'ipv6', 'mac_address', 'timezone', 'accepted',
+        'declined', 'alpha', 'alpha_num', 'alpha_dash', 'regex', 'hex_color', 'multiple_of', 'before', 'after',
+    ];
+
+    /** Request methods that read one field, named by their first argument. */
+    private const FIELD_METHODS = ['input', 'get', 'query', 'post', 'string', 'str', 'json', 'validated', 'old'];
+
+    /** Functions whose result the deployment decides, given constant arguments. */
+    private const DEPLOYMENT_FUNCTIONS = [
+        'config', 'env', 'storage_path', 'base_path', 'public_path', 'resource_path', 'app_path', 'database_path',
+        'sys_get_temp_dir', 'url', 'route', 'asset',
+    ];
+
     /** Functions that make a value safe for one kind of sink only. */
     private const SANITIZERS = [
         'e' => [Sink::Html],
@@ -84,7 +104,7 @@ final class TaintTracker
         'strip_tags' => [Sink::Html],
         'escapeshellarg' => [Sink::Command],
         'escapeshellcmd' => [Sink::Command],
-        'basename' => [Sink::Path],
+        'basename' => [Sink::Path, Sink::Url],
         'addslashes' => [Sink::Sql],
         'mysqli_real_escape_string' => [Sink::Sql],
         'pg_escape_string' => [Sink::Sql],
@@ -161,7 +181,11 @@ final class TaintTracker
 
             $scope->assign($name, null);
 
-            if ($this->isRequestType($param->type)) {
+            $type = $param->type instanceof Node\NullableType ? $param->type->type : $param->type;
+
+            if ($type instanceof Identifier && in_array($type->toLowerString(), ['int', 'float', 'bool'], true)) {
+                $scope->constants[$name] = true;
+            } elseif ($this->isRequestType($param->type) || ($param->type === null && $name === 'request')) {
                 $scope->requestObjects[$name] = true;
             } elseif ($this->isRouteParameter($function, $param)) {
                 $scope->tainted[$name] = new Taint('$'.$name, TaintKind::RouteParameter);
@@ -191,13 +215,28 @@ final class TaintTracker
             return;
         }
 
+        $taint = $this->of($node->expr);
+
+        // "https://api.example.test/".$input keeps its host when stored in a
+        // variable, so the variable is no longer a URL the user controls.
+        if ($taint !== null && UrlTarget::hasFixedHost($node->expr, $this->isConstantValue(...))) {
+            $taint = $taint->sanitizedFor(Sink::Url);
+        }
+
         if ($node->var instanceof Expr\Variable && is_string($node->var->name)) {
-            $this->scope()->assign($node->var->name, $this->of($node->expr), $this->isRequestObject($node->expr), $this->isConstantValue($node->expr));
+            $this->scope()->assign($node->var->name, $taint, $this->isRequestObject($node->expr), $this->isConstantValue($node->expr));
+
+            $method = $node->expr instanceof Expr\MethodCall || $node->expr instanceof Expr\StaticCall ? Code::methodName($node->expr) : null;
+            if (in_array($method, ['validate', 'validated', 'validatewithbag'], true)) {
+                $this->scope()->validatedArrays[$node->var->name] = true;
+            } else {
+                unset($this->scope()->validatedArrays[$node->var->name]);
+            }
 
             return;
         }
 
-        $this->assignTarget($node->var, $this->of($node->expr), $this->isRequestObject($node->expr));
+        $this->assignTarget($node->var, $taint, $this->isRequestObject($node->expr));
     }
 
     /**
@@ -211,6 +250,9 @@ final class TaintTracker
             Code::isConstant($expr) => true,
             $expr instanceof Expr\Variable => is_string($expr->name) && isset($this->scope()->constants[$expr->name]),
             $expr instanceof Expr\Cast\Int_, $expr instanceof Expr\Cast\Double, $expr instanceof Expr\Cast\Bool_ => true,
+            $expr instanceof Expr\FuncCall => in_array(Code::funcName($expr), self::NUMERIC_FUNCTIONS, true)
+                || (in_array(Code::funcName($expr), self::DEPLOYMENT_FUNCTIONS, true) && array_reduce(Code::args($expr), fn (bool $carry, Node\Arg $arg): bool => $carry && $this->isConstantValue($arg->value), true)),
+            $expr instanceof Expr\MethodCall => in_array(Code::methodName($expr), ['integer', 'float', 'boolean', 'count', 'tointeger', 'tofloat', 'toboolean'], true),
             $expr instanceof Expr\Match_ => array_reduce($expr->arms, fn (bool $carry, Node\MatchArm $arm): bool => $carry && $this->isConstantValue($arm->body), true),
             $expr instanceof Expr\Ternary => ($expr->if === null || $this->isConstantValue($expr->if)) && $this->isConstantValue($expr->else),
             $expr instanceof Expr\BinaryOp\Concat => $this->isConstantValue($expr->left) && $this->isConstantValue($expr->right),
@@ -230,6 +272,116 @@ final class TaintTracker
         }
 
         $this->assignTarget($node->valueVar, $taint, false);
+    }
+
+    /**
+     * Checks such as in_array($sort, $allowed) or parse_url($url) usually
+     * guard the code that follows. Tracking is not path sensitive, so a
+     * checked variable counts as sanitized for the rest of the function.
+     */
+    public function handleGuard(Expr\FuncCall|Expr\StaticCall $call): void
+    {
+        $name = $call instanceof Expr\FuncCall ? Code::funcName($call) : (Code::shortClassName($call->class) === 'Str' ? 'str::'.Code::methodName($call) : null);
+
+        [$position, $sinks] = match ($name) {
+            'in_array', 'array_search', 'array_key_exists', 'ctype_alnum', 'ctype_digit', 'ctype_alpha', 'is_numeric', 'checkdate' => [0, Sink::cases()],
+            'preg_match' => [1, Sink::cases()],
+            'parse_url', 'str_starts_with', 'str::startswith', 'str::is', 'filter_var' => [0, [Sink::Url, Sink::Path]],
+            default => [null, []],
+        };
+
+        $variable = $position !== null ? Code::arg($call, $position) : null;
+        $variableName = $variable !== null ? Code::variableName($variable) : null;
+
+        if ($variableName !== null && isset($this->scope()->tainted[$variableName])) {
+            $this->scope()->tainted[$variableName] = $this->scope()->tainted[$variableName]->sanitizedFor(...$sinks);
+        }
+    }
+
+    /**
+     * Reads the rules of $request->validate([...]), $this->validate($request,
+     * [...]), Validator::make() and validator(), so later reads of a field
+     * validated as integer, in:..., uuid and the like count as safe, and
+     * fields validated as array count as arrays.
+     */
+    public function handleValidation(Expr\CallLike $call): void
+    {
+        $rules = null;
+
+        if ($call instanceof Expr\MethodCall && in_array(Code::methodName($call), ['validate', 'validatewithbag'], true)) {
+            $rules = $this->isRequestObject($call->var)
+                ? Code::arg($call, Code::methodName($call) === 'validatewithbag' ? 1 : 0)
+                : Code::arg($call, 1);
+        } elseif ($call instanceof Expr\StaticCall && Code::methodName($call) === 'make' && $this->context->isFacade($call->class, 'Validator')) {
+            $rules = Code::arg($call, 1);
+        } elseif ($call instanceof Expr\FuncCall && Code::funcName($call) === 'validator') {
+            $rules = Code::arg($call, 1);
+        }
+
+        if (! $rules instanceof Expr\Array_) {
+            return;
+        }
+
+        foreach ($rules->items as $item) {
+            $field = $item !== null ? Code::arrayKey($item) : null;
+
+            if ($item === null || $field === null || str_contains($field, '.')) {
+                continue;
+            }
+
+            $names = $this->validationRuleNames($item->value);
+
+            $this->scope()->validatedFields[$field] = [
+                'sinks' => array_intersect($names, self::SAFE_VALIDATION_RULES) !== [] ? Sink::cases() : [],
+                'array' => in_array('array', $names, true),
+            ];
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function validationRuleNames(Expr $value): array
+    {
+        if ($value instanceof Expr\Array_) {
+            $names = [];
+            foreach ($value->items as $item) {
+                if ($item !== null) {
+                    array_push($names, ...$this->validationRuleNames($item->value));
+                }
+            }
+
+            return $names;
+        }
+
+        $string = Code::stringValue($value);
+
+        if ($string !== null) {
+            return array_map(fn (string $rule): string => strtolower(trim(explode(':', $rule, 2)[0])), explode('|', $string));
+        }
+
+        if ($value instanceof Expr\StaticCall && Code::shortClassName($value->class) === 'Rule') {
+            return [(string) Code::methodName($value)];
+        }
+
+        if ($value instanceof Expr\New_ && in_array(Code::shortClassName($value->class), ['Enum', 'In'], true)) {
+            return ['in'];
+        }
+
+        return [];
+    }
+
+    private function withFieldRules(Taint $taint, ?string $field): Taint
+    {
+        $rules = $field !== null ? ($this->scope()->validatedFields[$field] ?? null) : null;
+
+        if ($rules === null) {
+            return $taint;
+        }
+
+        $taint = $taint->sanitizedFor(...$rules['sinks']);
+
+        return $rules['array'] ? new Taint($taint->source, $taint->kind, $taint->wholeRequest, $taint->sanitizedFor, true) : $taint;
     }
 
     public function isRequestObject(Expr $expr): bool
@@ -327,6 +479,11 @@ final class TaintTracker
             return null;
         }
 
+        $arrayName = Code::variableName($fetch->var);
+        if ($arrayName !== null && isset($this->scope()->validatedArrays[$arrayName])) {
+            return $this->withFieldRules($taint->derived(), Code::stringValue($fetch->dim));
+        }
+
         // $_FILES['x']['name'] is the file name the client chose.
         if ($taint->source === '$_FILES' && in_array(Code::stringValue($fetch->dim), ['name', 'type', 'full_path'], true)) {
             return new Taint($this->context->slice($fetch), TaintKind::ClientFileName);
@@ -344,7 +501,10 @@ final class TaintTracker
                 return null;
             }
 
-            return new Taint($this->context->slice($fetch), TaintKind::Input, in_array($name, self::REQUEST_BAGS, true) && in_array($name, ['request', 'query', 'json'], true));
+            return $this->withFieldRules(
+                new Taint($this->context->slice($fetch), TaintKind::Input, in_array($name, ['request', 'query', 'json'], true)),
+                $name,
+            );
         }
 
         $class = $this->context->class();
@@ -400,9 +560,10 @@ final class TaintTracker
 
         $whole = in_array($method, self::WHOLE_ALWAYS, true)
             || (in_array($method, self::WHOLE_WITHOUT_ARGS, true) && Code::args($call) === []);
-        $isArray = $whole || in_array($method, self::ARRAY_METHODS, true);
+        $isArray = $whole || in_array($method, self::ARRAY_METHODS, true) && ! in_array($method, ['validated', 'safe'], true) || ($method === 'validated' && Code::args($call) === []);
+        $field = in_array($method, self::FIELD_METHODS, true) ? Code::stringValue(Code::arg($call, 0)) : null;
 
-        return new Taint($source, $method === 'route' ? TaintKind::RouteParameter : TaintKind::Input, $whole, [], $isArray);
+        return $this->withFieldRules(new Taint($source, $method === 'route' ? TaintKind::RouteParameter : TaintKind::Input, $whole, [], $isArray), $field);
     }
 
     private function staticCall(Expr\StaticCall $call): ?Taint
@@ -493,7 +654,9 @@ final class TaintTracker
             $taint = $this->of($item->value);
 
             if ($taint !== null) {
-                return $taint->derived(keepWholeRequest: $item->unpack);
+                $derived = $taint->derived(keepWholeRequest: $item->unpack);
+
+                return new Taint($derived->source, $derived->kind, $derived->wholeRequest, $derived->sanitizedFor, isArray: true);
             }
         }
 
@@ -563,8 +726,14 @@ final class TaintTracker
             }
 
             $name = Code::variableName($root);
-            if ($name !== null && $taint !== null && ! isset($this->scope()->tainted[$name])) {
-                $this->scope()->tainted[$name] = $taint->derived();
+            $existing = $name !== null ? ($this->scope()->tainted[$name] ?? null) : null;
+
+            // Writing $x['key'] proves $x is an array, which Laravel answers as JSON.
+            if ($name !== null && $existing !== null) {
+                $this->scope()->tainted[$name] = new Taint($existing->source, $existing->kind, $existing->wholeRequest, $existing->sanitizedFor, true);
+            } elseif ($name !== null && $taint !== null) {
+                $derived = $taint->derived();
+                $this->scope()->tainted[$name] = new Taint($derived->source, $derived->kind, false, $derived->sanitizedFor, true);
             }
 
             return;
@@ -609,6 +778,13 @@ final class TaintTracker
         $type = $param->type instanceof Node\NullableType ? $param->type->type : $param->type;
 
         if ($type !== null && ! ($type instanceof Identifier && in_array($type->toLowerString(), ['string', 'mixed'], true))) {
+            return false;
+        }
+
+        // With the project at hand, the name has to appear as {name} in a
+        // route, which rules out public helper methods on controllers.
+        $names = $this->context->project?->routeParameterNames();
+        if ($names !== null && ! isset($names[Code::variableName($param->var) ?? ''])) {
             return false;
         }
 

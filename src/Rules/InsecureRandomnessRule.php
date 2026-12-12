@@ -47,6 +47,30 @@ final class InsecureRandomnessRule extends AbstractPhpRule
         );
     }
 
+    /** Functions that turn their input into the value, so weak input means a weak value. */
+    private const TRANSFORMS = ['md5', 'sha1', 'hash', 'base64_encode', 'bin2hex', 'dechex', 'base_convert', 'strval', 'str_pad', 'substr', 'implode', 'sprintf', 'strtoupper', 'strtolower', 'crc32', 'uniqid', 'hash_hmac'];
+
+    /**
+     * False when the weak value only sizes or seeds something else, as in
+     * Str::random(mt_rand(5, 9)), where the output is still strong.
+     */
+    private function feedsValueDirectly(Node $node): bool
+    {
+        $current = $node;
+
+        while (($parent = $current->getAttribute('parent')) instanceof Node\Arg) {
+            $call = $parent->getAttribute('parent');
+
+            if (! $call instanceof Expr\FuncCall || ! in_array(Code::funcName($call), self::TRANSFORMS, true)) {
+                return false;
+            }
+
+            $current = $call;
+        }
+
+        return true;
+    }
+
     public function visit(Node $node, PhpContext $context): void
     {
         if (! $node instanceof Expr\FuncCall) {
@@ -56,6 +80,10 @@ final class InsecureRandomnessRule extends AbstractPhpRule
         $name = Code::funcName($node);
 
         if ($name === null || ! in_array($name, self::WEAK_SOURCES, true)) {
+            return;
+        }
+
+        if (! $this->feedsValueDirectly($node)) {
             return;
         }
 

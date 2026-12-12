@@ -31,6 +31,8 @@ final class Config
      * @param  array<string, bool>  $enabledRules  Explicit on or off per rule id.
      * @param  array<string, Severity>  $severityOverrides
      * @param  list<string>|null  $onlyRules  When set, every other rule is off.
+     * @param  Confidence  $minConfidence  Medium by default: low confidence findings are heuristics worth
+     *                                     a review, but too noisy for a first run or a CI gate.
      */
     public function __construct(
         public readonly array $paths = [],
@@ -39,7 +41,7 @@ final class Config
         public readonly array $severityOverrides = [],
         public readonly ?array $onlyRules = null,
         public readonly ?Severity $failOn = Severity::High,
-        public readonly Confidence $minConfidence = Confidence::Low,
+        public readonly Confidence $minConfidence = Confidence::Medium,
         public readonly ?string $baseline = null,
         public readonly bool $composerAudit = true,
         public readonly ?string $source = null,
@@ -122,7 +124,7 @@ final class Config
             enabledRules: $enabled,
             severityOverrides: $severities,
             failOn: self::failOn((string) ($data['fail_on'] ?? 'high'), $where),
-            minConfidence: self::confidence((string) ($data['min_confidence'] ?? 'low'), $where),
+            minConfidence: self::confidence((string) ($data['min_confidence'] ?? 'medium'), $where),
             baseline: isset($data['baseline']) ? (string) $data['baseline'] : null,
             composerAudit: (bool) ($data['composer_audit'] ?? true),
             source: $source,
