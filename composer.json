@@ -1,0 +1,90 @@
+{
+    "$schema": "https://getcomposer.org/schema.json",
+    "name": "yourboomax/laravel-security-scanner",
+    "description": "Static security scanner for Laravel apps. AST based rules with taint tracking, SARIF output for GitHub code scanning, baseline and CI friendly exit codes.",
+    "keywords": [
+        "laravel",
+        "security",
+        "sast",
+        "static-analysis",
+        "scanner",
+        "sarif",
+        "owasp",
+        "cwe",
+        "dev"
+    ],
+    "type": "library",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Dwi Jatmiko",
+            "homepage": "https://github.com/yourboomax"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "ext-tokenizer": "*",
+        "nikic/php-parser": "^5.4",
+        "symfony/console": "^6.4 || ^7.0 || ^8.0",
+        "symfony/finder": "^6.4 || ^7.0 || ^8.0",
+        "symfony/process": "^6.4 || ^7.0 || ^8.0"
+    },
+    "require-dev": {
+        "pestphp/pest": "^3.8 || ^4.0 || ^5.0",
+        "phpstan/phpstan": "^2.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "Yourboomax\\SecurityScanner\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Yourboomax\\SecurityScanner\\Tests\\": "tests/"
+        }
+    },
+    "bin": [
+        "bin/laravel-security-scanner"
+    ],
+    "scripts-descriptions": {
+        "check": "Run every CI check in CI order (Pint, PHPStan, tests, self scan). The pre-push hook runs this.",
+        "lint": "Fix PHP code style with Pint.",
+        "lint:check": "Check PHP code style with Pint without changing files.",
+        "analyse": "Run PHPStan.",
+        "test": "Run the Pest suite.",
+        "self-scan": "Scan this repository with itself, fixtures excluded."
+    },
+    "scripts": {
+        "check": [
+            "Composer\\Config::disableProcessTimeout",
+            "@lint:check",
+            "@analyse",
+            "@test",
+            "@self-scan"
+        ],
+        "lint": [
+            "@composer install --working-dir=tools/pint --no-interaction --quiet",
+            "tools/pint/vendor/bin/pint"
+        ],
+        "lint:check": [
+            "@composer install --working-dir=tools/pint --no-interaction --quiet",
+            "tools/pint/vendor/bin/pint --test"
+        ],
+        "analyse": "phpstan analyse --no-progress --memory-limit=512M",
+        "test": "pest",
+        "self-scan": "@php bin/laravel-security-scanner scan . --no-audit --fail-on=low",
+        "post-install-cmd": [
+            "@php tools/install-git-hooks.php"
+        ]
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

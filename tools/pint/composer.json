@@ -1,0 +1,10 @@
+{
+    "name": "yourboomax/tools-pint",
+    "description": "Pint lives here so the package itself can keep supporting PHP 8.2 while Pint needs PHP 8.3+. The lock file pins the exact version CI uses.",
+    "require": {
+        "laravel/pint": "^1.32.2"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
