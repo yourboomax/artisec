@@ -1,0 +1,44 @@
+# Copy to .github/workflows/security-scan.yml in your Laravel app.
+#
+# Installs the scanner as a dev dependency (composer require --dev
+# yourboomax/laravel-security-scanner), scans on every push and pull request,
+# and shows the results in the Security tab under Code scanning.
+name: Security scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, so new advisories for existing dependencies show up too.
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Scan
+        run: vendor/bin/laravel-security-scanner scan . --format=sarif --output=security.sarif --fail-on=high
+
+      # Upload even when the scan failed, that is when the report matters most.
+      - name: Upload to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: security.sarif
+          category: laravel-security-scanner

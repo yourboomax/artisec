@@ -1,0 +1,81 @@
+name: Laravel Security Scanner
+description: Scan a Laravel app for security issues and upload the results to GitHub code scanning.
+author: yourboomax
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  path:
+    description: Project root to scan, relative to the workspace.
+    default: '.'
+  fail-on:
+    description: Fail the step when an issue has this severity or worse (critical, high, medium, low, info or none).
+    default: high
+  min-confidence:
+    description: Hide findings below this confidence (high, medium or low).
+    default: medium
+  upload-sarif:
+    description: Upload the SARIF report to GitHub code scanning. Needs the security-events write permission.
+    default: 'true'
+  php-version:
+    description: PHP version used to run the scanner (not the version of your app).
+    default: '8.4'
+  extra-args:
+    description: More arguments for the scan command, for example "--skip-rule env-outside-config".
+    default: ''
+
+outputs:
+  sarif-file:
+    description: Path of the SARIF report.
+    value: ${{ steps.scan.outputs.sarif-file }}
+  exit-code:
+    description: 0 when nothing reached fail-on, 1 when something did, 2 on errors.
+    value: ${{ steps.scan.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - uses: shivammathur/setup-php@v2
+      with:
+        php-version: ${{ inputs.php-version }}
+        coverage: none
+        tools: composer
+
+    - name: Install the scanner
+      shell: bash
+      run: composer install --no-dev --no-interaction --no-progress --prefer-dist --working-dir="$GITHUB_ACTION_PATH"
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        SCAN_PATH: ${{ inputs.path }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        MIN_CONFIDENCE: ${{ inputs.min-confidence }}
+        EXTRA_ARGS: ${{ inputs.extra-args }}
+      run: |
+        sarif="$RUNNER_TEMP/laravel-security-scanner.sarif"
+        set +e
+        # EXTRA_ARGS is split on purpose so several options can be passed.
+        # shellcheck disable=SC2086
+        php "$GITHUB_ACTION_PATH/bin/laravel-security-scanner" scan "$SCAN_PATH" \
+          --format=sarif --output="$sarif" --fail-on="$FAIL_ON" --min-confidence="$MIN_CONFIDENCE" $EXTRA_ARGS
+        code=$?
+        set -e
+        echo "sarif-file=$sarif" >> "$GITHUB_OUTPUT"
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+
+    - name: Upload to code scanning
+      if: ${{ inputs.upload-sarif == 'true' && steps.scan.outputs.exit-code != '2' }}
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: laravel-security-scanner
+
+    - name: Fail on findings
+      if: ${{ steps.scan.outputs.exit-code != '0' }}
+      shell: bash
+      run: |
+        echo "::error::The scan exited with ${{ steps.scan.outputs.exit-code }}. See the log above and the code scanning alerts."
+        exit 1
