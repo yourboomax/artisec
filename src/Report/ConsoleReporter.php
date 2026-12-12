@@ -5,6 +5,7 @@ namespace Yourboomax\SecurityScanner\Report;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Formatter\OutputFormatterStyle;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Terminal;
 use Yourboomax\SecurityScanner\Brand;
 use Yourboomax\SecurityScanner\Finding;
 use Yourboomax\SecurityScanner\ScanResult;
@@ -52,18 +53,33 @@ final class ConsoleReporter implements Reporter
             $finding->rule->id,
             $finding->confidence->value,
         ));
-        $output->writeln('        '.OutputFormatter::escape($finding->message));
+        $output->writeln($this->wrap($finding->message, '        '));
 
         if ($finding->snippet !== '') {
             $output->writeln('        <fg=gray>│</> <fg=cyan>'.OutputFormatter::escape(mb_strimwidth($finding->snippet, 0, 110, '...')).'</>');
         }
 
-        $output->writeln('        <fg=green>Fix:</> '.OutputFormatter::escape($finding->fix));
+        $output->writeln('        <fg=green>Fix:</> '.ltrim($this->wrap($finding->fix, '        ', 5)));
         $output->writeln(sprintf(
             '        <fg=gray>%s · %s · %s</>',
             $finding->rule->cweId(),
             OutputFormatter::escape($finding->rule->owasp->label()),
             $finding->rule->docsUrl(),
+        ));
+    }
+
+    /**
+     * Wraps long messages to the terminal width so they stay indented under
+     * their finding instead of folding back to the first column.
+     */
+    private function wrap(string $text, string $indent, int $firstLineOffset = 0): string
+    {
+        $width = max(60, min(140, (new Terminal)->getWidth()) - strlen($indent) - 1);
+        $wrapped = wordwrap(str_repeat(' ', $firstLineOffset).$text, $width, "\n", false);
+
+        return implode("\n", array_map(
+            fn (string $line): string => $indent.OutputFormatter::escape($line),
+            explode("\n", substr($wrapped, $firstLineOffset)),
         ));
     }
 
