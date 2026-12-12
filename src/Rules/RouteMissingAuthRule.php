@@ -146,9 +146,9 @@ final class RouteMissingAuthRule extends AbstractRule implements ProjectRule
         foreach ($finder->findInstanceOf($project->file('app/Http/Kernel.php')?->ast() ?? [], Node\PropertyItem::class) as $property) {
             if ($property->name->toString() === 'middlewareGroups' && $property->default instanceof Expr\Array_) {
                 foreach ($property->default->items as $item) {
-                    $group = $item !== null ? Code::arrayKey($item) : null;
-                    if ($group !== null) {
-                        $groups[$group] = $this->middlewareValues($item?->value);
+                    $group = $item instanceof Node\ArrayItem ? Code::arrayKey($item) : null;
+                    if ($group !== null && $item instanceof Node\ArrayItem) {
+                        $groups[$group] = $this->middlewareValues($item->value);
                     }
                 }
             }
@@ -349,8 +349,9 @@ final class RouteMissingAuthRule extends AbstractRule implements ProjectRule
         }
 
         if ($action instanceof Expr\Array_ && count($action->items) === 2) {
-            $class = $this->classConstant($action->items[0]?->value);
-            $method = Code::stringValue($action->items[1]?->value);
+            [$first, $second] = $action->items;
+            $class = $this->classConstant($first instanceof Node\ArrayItem ? $first->value : null);
+            $method = Code::stringValue($second instanceof Node\ArrayItem ? $second->value : null);
 
             return [$class !== null ? Code::className($class) : null, $method !== null ? [$method] : [], null];
         }

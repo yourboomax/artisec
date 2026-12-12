@@ -171,9 +171,10 @@ final class MassAssignmentRule extends AbstractPhpRule
         }
 
         $root = $node->expr instanceof Expr\New_ ? $node->expr : Code::chainRoot($node->expr);
-        $class = ($root instanceof Expr\New_ || $root instanceof Expr\StaticCall) && $root->class instanceof Node\Name ? Code::className($root->class) : null;
+        $classNode = $root instanceof Expr\New_ || $root instanceof Expr\StaticCall ? $root->class : null;
+        $class = $classNode instanceof Node\Name ? Code::className($classNode) : null;
 
-        if ($class !== null && ! in_array(Code::shortClassName($root->class), ['DB', 'Request', 'Http', 'Validator', 'Str', 'Arr'], true)) {
+        if ($class !== null && $classNode !== null && ! in_array(Code::shortClassName($classNode), ['DB', 'Request', 'Http', 'Validator', 'Str', 'Arr'], true)) {
             $this->variableClasses[$key][$name] = $class;
         } else {
             unset($this->variableClasses[$key][$name]);
