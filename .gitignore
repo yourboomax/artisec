@@ -1,0 +1,10 @@
+/vendor/
+/tools/pint/vendor/
+/composer.lock
+/.phpunit.cache/
+/.phpunit.result.cache
+/build/
+/*.sarif
+.DS_Store
+.idea/
+.vscode/

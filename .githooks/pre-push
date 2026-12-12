@@ -1,0 +1,58 @@
+#!/bin/sh
+#
+# Runs "composer run check", the same checks CI runs, before anything leaves
+# this machine. A check that fails here would have failed in CI too, and every
+# failed CI run emails the maintainer.
+#
+# Enabled by "composer install" (tools/install-git-hooks.php). Skip it once
+# with "git push --no-verify".
+
+set -eu
+
+cd "$(git rev-parse --show-toplevel)"
+
+fail() {
+    printf 'pre-push: %s\n' "$@" >&2
+    printf 'pre-push: push skipped. Use "git push --no-verify" to push anyway.\n' >&2
+    exit 1
+}
+
+head=$(git rev-parse HEAD)
+needs_check=false
+
+# Git passes one line per ref: <local ref> <local sha> <remote ref> <remote sha>
+while read -r local_ref local_sha remote_ref remote_sha; do
+    # An all zero sha means the remote ref is being deleted.
+    case $local_sha in *[!0]*) ;; *) continue ;; esac
+
+    # CI only runs for branches, so tags go through unchecked.
+    case $remote_ref in refs/tags/*) continue ;; esac
+
+    # The checks run on the working tree, so they only vouch for HEAD.
+    if [ "$(git rev-parse "$local_sha^{commit}")" != "$head" ]; then
+        fail "$local_ref is not the checked out commit, so the checks cannot cover it." \
+            "Check it out and push from there."
+    fi
+
+    needs_check=true
+done
+
+[ "$needs_check" = true ] || exit 0
+
+# Uncommitted or untracked files would make the result differ from what CI
+# sees, in either direction (a fix that is not committed, a new file that is
+# not added).
+if [ -n "$(git status --porcelain)" ]; then
+    git status --short >&2
+    fail "the working tree has changes that are not part of the commit." \
+        "Commit or stash them, or list personal files in .git/info/exclude."
+fi
+
+for tool in composer php; do
+    command -v "$tool" >/dev/null 2>&1 || fail "$tool is not on PATH, so the checks cannot run."
+done
+
+[ -f vendor/autoload.php ] || fail "PHP dependencies are missing. Run \"composer install\" first."
+
+printf 'pre-push: running "composer run check" (same checks as CI)\n' >&2
+composer run check </dev/null || fail "a check failed. Fix it and push again."
