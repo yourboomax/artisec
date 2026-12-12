@@ -1,4 +1,4 @@
-name: Laravel Security Scanner
+name: Artisec
 description: Scan a Laravel app for security issues and upload the results to GitHub code scanning.
 author: yourboomax
 branding:
@@ -55,11 +55,11 @@ runs:
         MIN_CONFIDENCE: ${{ inputs.min-confidence }}
         EXTRA_ARGS: ${{ inputs.extra-args }}
       run: |
-        sarif="$RUNNER_TEMP/laravel-security-scanner.sarif"
+        sarif="$RUNNER_TEMP/artisec.sarif"
         set +e
         # EXTRA_ARGS is split on purpose so several options can be passed.
         # shellcheck disable=SC2086
-        php "$GITHUB_ACTION_PATH/bin/laravel-security-scanner" scan "$SCAN_PATH" \
+        php "$GITHUB_ACTION_PATH/bin/artisec" scan "$SCAN_PATH" \
           --format=sarif --output="$sarif" --fail-on="$FAIL_ON" --min-confidence="$MIN_CONFIDENCE" $EXTRA_ARGS
         code=$?
         set -e
@@ -71,7 +71,7 @@ runs:
       uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: ${{ steps.scan.outputs.sarif-file }}
-        category: laravel-security-scanner
+        category: artisec
 
     - name: Fail on findings
       if: ${{ steps.scan.outputs.exit-code != '0' }}

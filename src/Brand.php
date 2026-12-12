@@ -10,9 +10,9 @@ use Composer\InstalledVersions;
  */
 final class Brand
 {
-    public const NAME = 'laravel-security-scanner';
+    public const NAME = 'artisec';
 
-    public const DISPLAY_NAME = 'Laravel Security Scanner';
+    public const DISPLAY_NAME = 'Artisec';
 
     public const VENDOR = 'yourboomax';
 

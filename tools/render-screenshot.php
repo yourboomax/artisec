@@ -12,7 +12,7 @@ $root = dirname(__DIR__);
 $fixture = $root.'/tests/Fixtures/vulnerable-app';
 
 $command = [
-    PHP_BINARY, $root.'/bin/laravel-security-scanner', 'scan', $fixture, '--ansi', '--no-audit', '--fail-on=none',
+    PHP_BINARY, $root.'/bin/artisec', 'scan', $fixture, '--ansi', '--no-audit', '--fail-on=none',
     '--rule=command-injection', '--rule=ssrf', '--rule=insecure-deserialization',
 ];
 
@@ -115,7 +115,7 @@ echo <<<SVG
 <svg xmlns="http://www.w3.org/2000/svg" width="{$width}" height="{$height}" viewBox="0 0 {$width} {$height}" role="img" aria-label="Console output of a scan">
 <rect width="100%" height="100%" rx="10" fill="{$background}"/>
 <circle cx="22" cy="17" r="6" fill="#f38ba8"/><circle cx="42" cy="17" r="6" fill="#f9e2af"/><circle cx="62" cy="17" r="6" fill="#a6e3a1"/>
-<text x="50%" y="22" text-anchor="middle" fill="#7f849c" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">vendor/bin/laravel-security-scanner scan</text>
+<text x="50%" y="22" text-anchor="middle" fill="#7f849c" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">vendor/bin/artisec scan</text>
 <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="{$foreground}">
 
 SVG;

@@ -66,6 +66,6 @@ These are hidden by default and meant for a manual review:
 ```bash
 dir=$(mktemp -d)
 git clone --depth 1 https://github.com/BookStackApp/BookStack.git "$dir/BookStack"
-php bin/laravel-security-scanner scan "$dir/BookStack" --no-audit --min-confidence=low
+php bin/artisec scan "$dir/BookStack" --no-audit --min-confidence=low
 rm -rf "$dir"
 ```

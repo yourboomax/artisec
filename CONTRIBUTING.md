@@ -5,10 +5,10 @@ Thanks for helping. New rules, false positive reports, missed vulnerabilities an
 ## Getting started
 
 ```bash
-git clone https://github.com/yourboomax/laravel-security-scanner.git
-cd laravel-security-scanner
+git clone https://github.com/yourboomax/artisec.git
+cd artisec
 composer install
-php bin/laravel-security-scanner scan tests/Fixtures/vulnerable-app --min-confidence=low
+php bin/artisec scan tests/Fixtures/vulnerable-app --min-confidence=low
 ```
 
 ## Before you push
