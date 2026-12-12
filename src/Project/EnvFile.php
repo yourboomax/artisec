@@ -1,0 +1,124 @@
+<?php
+
+namespace Yourboomax\SecurityScanner\Project;
+
+/**
+ * A dotenv file read line by line, without loading it into the environment.
+ */
+final class EnvFile
+{
+    /**
+     * @param  array<string, array{value: string, line: int}>  $entries
+     */
+    private function __construct(
+        public readonly string $relativePath,
+        private readonly array $entries,
+    ) {}
+
+    public static function parse(string $relativePath, string $contents): self
+    {
+        $entries = [];
+        $lines = preg_split('/\r\n|\r|\n/', $contents) ?: [];
+
+        foreach ($lines as $index => $line) {
+            if (! preg_match('/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*=\s*(.*)$/', $line, $match)) {
+                continue;
+            }
+
+            $entries[$match[1]] = ['value' => self::value($match[2]), 'line' => $index + 1];
+        }
+
+        return new self($relativePath, $entries);
+    }
+
+    public function has(string $key): bool
+    {
+        return isset($this->entries[$key]);
+    }
+
+    public function get(string $key): ?string
+    {
+        return $this->entries[$key]['value'] ?? null;
+    }
+
+    public function line(string $key): int
+    {
+        return $this->entries[$key]['line'] ?? 1;
+    }
+
+    /**
+     * @return array<string, array{value: string, line: int}>
+     */
+    public function entries(): array
+    {
+        return $this->entries;
+    }
+
+    public function isTrue(string $key): bool
+    {
+        return in_array(strtolower((string) $this->get($key)), ['true', '1', 'on', 'yes', '(true)'], true);
+    }
+
+    public function isFalse(string $key): bool
+    {
+        return in_array(strtolower((string) $this->get($key)), ['false', '0', 'off', 'no', '(false)'], true);
+    }
+
+    public function name(): string
+    {
+        return basename($this->relativePath);
+    }
+
+    /**
+     * Templates that are meant to be committed and copied.
+     */
+    public function isTemplate(): bool
+    {
+        return (bool) preg_match('/^\.env\.(example|sample|dist|template|defaults?)$/i', $this->name());
+    }
+
+    /**
+     * Files for local tools and test runs, where debug settings are expected.
+     */
+    public function isDevelopmentOnly(): bool
+    {
+        return (bool) preg_match('/^\.env\.(testing|test|dusk(\..+)?|local|ci|development|dev|docker)$/i', $this->name());
+    }
+
+    public function isProductionNamed(): bool
+    {
+        return (bool) preg_match('/^\.env\.(production|prod|live)$/i', $this->name());
+    }
+
+    /**
+     * Named for production, or a plain .env that says it is production.
+     */
+    public function isProduction(): bool
+    {
+        return $this->isProductionNamed()
+            || (! $this->isTemplate() && ! $this->isDevelopmentOnly()
+                && in_array(strtolower((string) $this->get('APP_ENV')), ['production', 'prod', 'live'], true));
+    }
+
+    private static function value(string $raw): string
+    {
+        $raw = trim($raw);
+
+        if ($raw === '') {
+            return '';
+        }
+
+        $quote = $raw[0];
+
+        if ($quote === '"' || $quote === "'") {
+            $end = strpos($raw, $quote, 1);
+
+            return $end === false ? substr($raw, 1) : substr($raw, 1, $end - 1);
+        }
+
+        // An unquoted value ends where a " #" comment starts.
+        $comment = preg_split('/\s+#/', $raw, 2);
+
+        return trim($comment[0] ?? '');
+    }
+}
