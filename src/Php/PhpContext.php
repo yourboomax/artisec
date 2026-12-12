@@ -127,11 +127,6 @@ final class PhpContext
         return $this->file->isUnder('routes') && ! in_array($this->file->basename(), ['channels.php', 'console.php'], true);
     }
 
-    public function isConfigFile(): bool
-    {
-        return $this->file->isUnder('config');
-    }
-
     /**
      * Seeders, factories and migrations run from the console with data the
      * developer wrote, so request centric rules stay quiet there.

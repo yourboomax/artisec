@@ -136,3 +136,15 @@ it('runs from the bin script', function (): void {
     expect($process->getExitCode())->toBe(1)
         ->and(json_decode($process->getOutput(), true)['summary']['findings'])->toBe(2);
 });
+
+it('keeps code with backticks inside its Markdown fence', function (): void {
+    file_put_contents($this->root.'/app/Http/Controllers/ShellController.php', <<<'PHP'
+        <?php
+        namespace App\Http\Controllers;
+        class ShellController extends Controller { public function a(\Illuminate\Http\Request $r) { return shell_exec('echo "```" '.$r->input('d')); } }
+        PHP);
+
+    $this->tester->run(['command' => 'scan', 'path' => $this->root, '--format' => 'markdown', '--rule' => ['command-injection']]);
+
+    expect($this->tester->getDisplay())->toContain("````php\n", "\n````\n");
+});

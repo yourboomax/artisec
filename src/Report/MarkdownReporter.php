@@ -13,7 +13,7 @@ final class MarkdownReporter implements Reporter
         $lines = [
             '# '.Brand::DISPLAY_NAME.' report',
             '',
-            sprintf('Scanned %d files. Found %d %s.', $result->filesScanned, count($result->findings), count($result->findings) === 1 ? 'issue' : 'issues'),
+            sprintf('Scanned %d %s. Found %d %s.', $result->filesScanned, $result->filesScanned === 1 ? 'file' : 'files', count($result->findings), count($result->findings) === 1 ? 'issue' : 'issues'),
             '',
             '| Severity | Count |',
             '| --- | ---: |',
@@ -48,10 +48,15 @@ final class MarkdownReporter implements Reporter
             $lines[] = $this->escape($finding->message);
 
             if ($finding->snippet !== '') {
+                // A fence longer than any backtick run in the code, so the
+                // snippet cannot close it and inject Markdown.
+                preg_match_all('/`+/', $finding->snippet, $runs);
+                $fence = str_repeat('`', max(3, ...array_map(fn (string $run): int => strlen($run) + 1, $runs[0] ?: [''])));
+
                 $lines[] = '';
-                $lines[] = '```'.($this->language($finding->file));
+                $lines[] = $fence.$this->language($finding->file);
                 $lines[] = $finding->snippet;
-                $lines[] = '```';
+                $lines[] = $fence;
             }
 
             $lines[] = '';

@@ -21,7 +21,7 @@ final class ConsoleReporter implements Reporter
 
         $output->writeln('');
         $output->writeln(sprintf(' <options=bold>%s</> <fg=gray>%s</>', Brand::DISPLAY_NAME, Brand::version()));
-        $output->writeln(sprintf(' <fg=gray>Scanned %d files in %s (%.1fs)</>', $result->filesScanned, $result->root, $result->seconds));
+        $output->writeln(sprintf(' <fg=gray>Scanned %d %s in %s (%.1fs)</>', $result->filesScanned, $result->filesScanned === 1 ? 'file' : 'files', $result->root, $result->seconds));
 
         $currentFile = null;
 

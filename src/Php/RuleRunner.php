@@ -104,9 +104,6 @@ final class RuleRunner extends NodeVisitorAbstract
     private function classInfo(Stmt\ClassLike $class): ClassInfo
     {
         $parent = $class instanceof Stmt\Class_ && $class->extends !== null ? Code::className($class->extends) : null;
-        $interfaces = $class instanceof Stmt\Class_
-            ? array_values(array_filter(array_map(fn (Node\Name $name) => Code::className($name), $class->implements)))
-            : [];
 
         $publicProperties = [];
         foreach ($class->getProperties() as $property) {
@@ -129,7 +126,6 @@ final class RuleRunner extends NodeVisitorAbstract
         return new ClassInfo(
             $class->namespacedName?->toString() ?? ($class->name !== null ? $class->name->toString() : null),
             $parent,
-            $interfaces,
             $publicProperties,
         );
     }
