@@ -1,0 +1,26 @@
+# Copy to .github/workflows/security-scan.yml in your Laravel app.
+#
+# Uses the scanner as a GitHub Action, so nothing is added to composer.json.
+# Pin a release tag instead of main once one exists.
+name: Security scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: yourboomax/laravel-security-scanner@main
+        with:
+          fail-on: high
+          min-confidence: medium
