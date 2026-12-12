@@ -5,13 +5,11 @@ namespace Yourboomax\SecurityScanner\Php;
 final class ClassInfo
 {
     /**
-     * @param  list<string>  $interfaces
      * @param  array<string, true>  $publicProperties
      */
     public function __construct(
         public readonly ?string $name,
         public readonly ?string $parent,
-        public readonly array $interfaces = [],
         public readonly array $publicProperties = [],
     ) {}
 

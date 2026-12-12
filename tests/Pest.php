@@ -1,6 +1,5 @@
 <?php
 
-use PhpParser\Node;
 use Yourboomax\SecurityScanner\Finding;
 use Yourboomax\SecurityScanner\FindingCollector;
 use Yourboomax\SecurityScanner\Php\RuleRunner;
@@ -56,5 +55,3 @@ function lines(array $findings): array
 {
     return array_map(fn (Finding $finding): int => $finding->line, $findings);
 }
-
-expect()->extend('toBeNode', fn () => $this->toBeInstanceOf(Node::class));

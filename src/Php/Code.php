@@ -141,11 +141,6 @@ final class Code
             || $node instanceof Scalar\Int_ && $node->value === 0;
     }
 
-    public static function isNull(?Node $node): bool
-    {
-        return $node instanceof Expr\ConstFetch && $node->name->toLowerString() === 'null';
-    }
-
     /**
      * True for code that cannot carry data from outside: literals, constants
      * and arrays or concatenations made only of those.
