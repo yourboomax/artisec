@@ -1,0 +1,16 @@
+{
+    "name": "fixture/safe-app",
+    "description": "The same features as vulnerable-app, written safely. The scanner must report nothing here.",
+    "require": {
+        "php": "^8.2",
+        "laravel/framework": "^11.0"
+    },
+    "require-dev": {
+        "barryvdh/laravel-debugbar": "^3.13"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "app/"
+        }
+    }
+}

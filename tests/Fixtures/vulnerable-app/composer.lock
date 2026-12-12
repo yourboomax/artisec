@@ -1,0 +1,16 @@
+{
+    "content-hash": "fixture",
+    "packages": [
+        {
+            "name": "guzzlehttp/guzzle",
+            "version": "7.4.0",
+            "type": "library"
+        },
+        {
+            "name": "laravel/framework",
+            "version": "v11.0.0",
+            "type": "library"
+        }
+    ],
+    "packages-dev": []
+}
