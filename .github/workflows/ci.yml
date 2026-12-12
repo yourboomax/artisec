@@ -81,7 +81,10 @@ jobs:
       - name: Install dependencies
         run: composer update --no-interaction --no-progress --prefer-dist ${{ matrix.dependencies == 'lowest' && '--prefer-lowest' || '' }}
 
+      # Older nikic/php-parser releases declare some node types differently,
+      # so PHPStan only runs against the dependency versions people install.
       - name: PHPStan
+        if: matrix.dependencies == 'highest'
         run: composer analyse
 
       - name: Tests
