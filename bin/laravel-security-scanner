@@ -1,0 +1,18 @@
+#!/usr/bin/env php
+<?php
+
+// Installed as a dependency the autoloader is three levels up, in a clone of
+// this repository it is in ./vendor.
+foreach ([__DIR__.'/../../../autoload.php', __DIR__.'/../vendor/autoload.php'] as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+
+if (! class_exists(Yourboomax\SecurityScanner\Console\Application::class)) {
+    fwrite(STDERR, "Dependencies are missing. Run \"composer install\" first.\n");
+    exit(2);
+}
+
+exit((new Yourboomax\SecurityScanner\Console\Application)->run());
