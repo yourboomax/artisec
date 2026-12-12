@@ -1,7 +1,7 @@
 # Copy to .github/workflows/security-scan.yml in your Laravel app.
 #
 # Uses the scanner as a GitHub Action, so nothing is added to composer.json.
-# Pin a release tag instead of main once one exists.
+# Pinned to a release tag, so a new version never changes your CI by surprise.
 name: Security scan
 
 on:
@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: yourboomax/artisec@main
+      - uses: yourboomax/artisec@v0.1.0
         with:
           fail-on: high
           min-confidence: medium

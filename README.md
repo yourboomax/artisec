@@ -165,7 +165,7 @@ jobs:
 Or use the repository as an action without touching `composer.json`, see [examples/github-actions/security-scan-action.yml](examples/github-actions/security-scan-action.yml):
 
 ```yaml
-- uses: yourboomax/artisec@main
+- uses: yourboomax/artisec@v0.1.0
   with:
     fail-on: high
 ```
