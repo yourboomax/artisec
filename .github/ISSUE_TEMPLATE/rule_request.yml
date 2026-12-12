@@ -1,0 +1,29 @@
+name: Rule request
+description: Suggest a new rule or a better check in an existing one
+labels: [rule]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What should be detected
+      description: The vulnerable pattern in Laravel code, and the CWE or OWASP category if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: vulnerable
+    attributes:
+      label: Vulnerable example
+      render: php
+    validations:
+      required: true
+  - type: textarea
+    id: fixed
+    attributes:
+      label: Fixed example
+      render: php
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to write this rule myself (see CONTRIBUTING.md)
