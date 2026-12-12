@@ -25,10 +25,13 @@ final class MassAssignmentRule extends AbstractPhpRule
     private const FORCE_METHODS = ['forcefill', 'forcecreate', 'forcecreatequietly'];
 
     /** Attribute names that should never be writable from a form. */
-    private const SENSITIVE_ATTRIBUTES = '/^(is_?admin|admin|role|roles|role_id|is_?super(_?admin)?|permissions?|balance|credit|credits|is_?verified|email_verified_at|verified|approved|is_?active|status|user_id|owner_id|team_id|tenant_id|password|api_token|remember_token|type|level|plan|price|amount)$/i';
+    private const SENSITIVE_ATTRIBUTES = '/^(is_?admin|admin|super_?admin|is_?super(_?admin)?|role|roles|role_id|permissions?|group_id|groups|balance|credits?|wallet|is_?verified|email_verified_at|verified|approved|is_?approved|user_id|owner_id|author_id|team_id|tenant_id|company_id|organi[sz]ation_id|account_id|workspace_id|api_token|api_key|remember_token|two_factor_secret|plan|plan_id|subscription_id)$/i';
 
     /** @var array<string, array{guardedEmpty: bool, fillable: list<string>|null}|null> */
     private array $models = [];
+
+    /** @var array<int, array<string, string>> function id => variable => class */
+    private array $variableClasses = [];
 
     protected function describe(): RuleMeta
     {
@@ -79,6 +82,12 @@ final class MassAssignmentRule extends AbstractPhpRule
             return;
         }
 
+        if ($node instanceof Node\FunctionLike || $node instanceof Expr\Assign) {
+            $this->rememberClasses($node, $context);
+
+            return;
+        }
+
         if ($node instanceof Expr\StaticCall || $node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall) {
             $method = Code::methodName($node);
 
@@ -86,11 +95,97 @@ final class MassAssignmentRule extends AbstractPhpRule
                 return;
             }
 
-            $class = $node instanceof Expr\StaticCall ? Code::className($node->class) : null;
-            $label = $node instanceof Expr\StaticCall ? Code::shortClassName($node->class).'::'.$method.'()' : '->'.$method.'()';
+            if ($node instanceof Expr\StaticCall) {
+                $class = Code::className($node->class);
+                $label = Code::shortClassName($node->class).'::'.Code::methodLabel($node).'()';
+            } else {
+                // $this->create() is the class's own method and (new
+                // RegisterController)->create() is not a model either.
+                if (Code::variableName($node->var) === 'this' || $node->var instanceof Expr\New_) {
+                    return;
+                }
+
+                $class = $this->receiverClass($node->var, $context);
+                $label = '->'.Code::methodLabel($node).'()';
+            }
 
             $this->checkWrite($node, $label, $class, $context, in_array($method, self::FORCE_METHODS, true));
         }
+    }
+
+    /**
+     * Attributes assigned on the same variable in the same function, as in
+     * $item->fill($request->all()); $item->company_id = $allowedCompany;
+     * where the code puts its own value over whatever the request sent.
+     *
+     * @return list<string>
+     */
+    private function overriddenAttributes(?Expr $receiver, PhpContext $context): array
+    {
+        $name = $receiver !== null ? Code::variableName($receiver) : null;
+        $function = $context->function();
+
+        if ($name === null || $function === null) {
+            return [];
+        }
+
+        $finder = new NodeFinder;
+        $attributes = [];
+
+        foreach ($finder->findInstanceOf($function, Expr\Assign::class) as $assign) {
+            if ($assign->var instanceof Expr\PropertyFetch && Code::variableName($assign->var->var) === $name) {
+                $attributes[] = (string) Code::propertyName($assign->var);
+            }
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * Remembers which model class a variable holds, from a typed parameter
+     * (route model binding), new Model, or Model::find() and friends, so
+     * $post->update($request->all()) can be checked against Post's $fillable.
+     */
+    private function rememberClasses(Node\FunctionLike|Expr\Assign $node, PhpContext $context): void
+    {
+        $function = $context->function();
+        $key = $function === null ? 0 : spl_object_id($function);
+
+        if ($node instanceof Node\FunctionLike) {
+            foreach ($node->getParams() as $param) {
+                $name = Code::variableName($param->var);
+                $type = $param->type instanceof Node\NullableType ? $param->type->type : $param->type;
+
+                if ($name !== null && $type instanceof Node\Name) {
+                    $this->variableClasses[$key][$name] = (string) Code::className($type);
+                }
+            }
+
+            return;
+        }
+
+        $name = Code::variableName($node->var);
+
+        if ($name === null) {
+            return;
+        }
+
+        $root = $node->expr instanceof Expr\New_ ? $node->expr : Code::chainRoot($node->expr);
+        $class = ($root instanceof Expr\New_ || $root instanceof Expr\StaticCall) && $root->class instanceof Node\Name ? Code::className($root->class) : null;
+
+        if ($class !== null && ! in_array(Code::shortClassName($root->class), ['DB', 'Request', 'Http', 'Validator', 'Str', 'Arr'], true)) {
+            $this->variableClasses[$key][$name] = $class;
+        } else {
+            unset($this->variableClasses[$key][$name]);
+        }
+    }
+
+    private function receiverClass(Expr $receiver, PhpContext $context): ?string
+    {
+        $name = Code::variableName($receiver);
+        $function = $context->function();
+
+        return $name !== null && $function !== null ? ($this->variableClasses[spl_object_id($function)][$name] ?? null) : null;
     }
 
     private function checkWrite(Expr\CallLike $call, string $label, ?string $class, PhpContext $context, bool $forced = false): void
@@ -115,7 +210,16 @@ final class MassAssignmentRule extends AbstractPhpRule
             }
 
             $model = $class !== null && $context->project !== null ? $this->model($context->project, $class) : null;
-            $assessment = $this->assess($model);
+            $receiver = $call instanceof Expr\MethodCall || $call instanceof Expr\NullsafeMethodCall ? $call->var : null;
+            $assessment = $this->assess($model, $this->overriddenAttributes($receiver, $context));
+
+            // $this->repository->update($request->all()): a service or
+            // repository in between often picks the fields itself.
+            // Without the model file, an instance call could be anything
+            // with a fill() or update() method, so it is only a lead.
+            if ($assessment !== null && $model === null && $receiver !== null) {
+                $assessment[1] = Confidence::Low;
+            }
 
             if ($assessment === null) {
                 return;
@@ -137,9 +241,10 @@ final class MassAssignmentRule extends AbstractPhpRule
 
     /**
      * @param  array{guardedEmpty: bool, fillable: list<string>|null}|null  $model
+     * @param  list<string>  $overridden  Attributes the code sets itself after the mass write.
      * @return array{Severity, Confidence, string}|null null when $fillable already keeps sensitive columns out
      */
-    private function assess(?array $model): ?array
+    private function assess(?array $model, array $overridden = []): ?array
     {
         if ($model === null) {
             return [Severity::High, Confidence::Medium, 'Only $fillable on the model stands between the user and columns such as is_admin.'];
@@ -149,7 +254,10 @@ final class MassAssignmentRule extends AbstractPhpRule
             return [Severity::High, Confidence::High, 'The model has $guarded = [], so the user can set any column, is_admin included.'];
         }
 
-        $sensitive = array_values(array_filter($model['fillable'] ?? [], fn (string $name): bool => (bool) preg_match(self::SENSITIVE_ATTRIBUTES, $name)));
+        $sensitive = array_values(array_filter(
+            $model['fillable'] ?? [],
+            fn (string $name): bool => preg_match(self::SENSITIVE_ATTRIBUTES, $name) && ! in_array($name, $overridden, true),
+        ));
 
         if ($sensitive !== []) {
             return [Severity::High, Confidence::High, sprintf('$fillable on the model includes %s, so the user can set those too.', implode(', ', $sensitive))];
@@ -182,7 +290,7 @@ final class MassAssignmentRule extends AbstractPhpRule
                 $property,
                 sprintf('%s sets $guarded = [], so any create(), update() or fill() with unfiltered input can write every column.', $class->shortName() ?? 'This model'),
                 severity: Severity::Low,
-                confidence: Confidence::Medium,
+                confidence: Confidence::Low,
                 fix: 'List writable columns in $fillable instead, or make sure every write uses $request->validated().',
             );
         }

@@ -93,16 +93,28 @@ final class DynamicString
         }
 
         if ($part instanceof Expr\FuncCall) {
-            return in_array(Code::funcName($part), self::SAFE_FUNCTIONS, true);
+            return in_array(Code::funcName($part), [...self::SAFE_FUNCTIONS, 'escapeshellarg', 'escapeshellcmd', 'storage_path', 'base_path', 'public_path', 'resource_path', 'app_path', 'database_path'], true);
         }
 
         if ($part instanceof Expr\MethodCall || $part instanceof Expr\StaticCall || $part instanceof Expr\NullsafeMethodCall) {
             return in_array(Code::methodName($part), self::SAFE_METHODS, true);
         }
 
+        // $this->table and friends are set by the class itself. Public
+        // Livewire properties are input, but the taint check catches those.
         if ($part instanceof Expr\PropertyFetch && Code::variableName($part->var) === 'this') {
-            // $this->table and friends are set by the developer.
-            return in_array(Code::propertyName($part), ['table', 'primaryKey', 'connection', 'keyType', 'prefix'], true);
+            return true;
+        }
+
+        if ($part instanceof Expr\StaticPropertyFetch) {
+            return true;
+        }
+
+        // $user->id, $order->customer_id: keys are numbers by convention.
+        if ($part instanceof Expr\PropertyFetch || $part instanceof Expr\NullsafePropertyFetch) {
+            $name = (string) Code::propertyName($part);
+
+            return $name === 'id' || str_ends_with($name, '_id') || str_ends_with($name, 'Id');
         }
 
         return false;

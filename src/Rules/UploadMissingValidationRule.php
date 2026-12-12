@@ -32,14 +32,28 @@ final class UploadMissingValidationRule extends AbstractPhpRule
     {
         $rules = $this->rulesArray($node, $context);
 
-        if ($rules === null) {
-            return;
+        if ($rules !== null) {
+            $this->checkRules($rules, $context);
         }
+    }
 
+    private function checkRules(Expr\Array_ $rules, PhpContext $context): void
+    {
         foreach ($rules->items as $item) {
+            // Some apps group rule sets by action: ['create' => ['image' => ...]].
+            if ($item !== null && $item->value instanceof Expr\Array_ && $this->isRuleSet($item->value)) {
+                $this->checkRules($item->value, $context);
+
+                continue;
+            }
+
             $field = $item !== null ? Code::arrayKey($item) : null;
 
             if ($item === null || $field === null) {
+                continue;
+            }
+
+            if ($this->hasUnknownParts($item->value)) {
                 continue;
             }
 
@@ -119,7 +133,12 @@ final class UploadMissingValidationRule extends AbstractPhpRule
         $calls = Code::chainCalls($value);
         $root = $calls === [] ? null : $calls[array_key_last($calls)][1];
 
-        if ($root instanceof Expr\StaticCall && in_array(Code::shortClassName($root->class), ['File', 'Rule'], true)) {
+        $isFileRule = $root instanceof Expr\StaticCall && (
+            Code::shortClassName($root->class) === 'File'
+            || (Code::shortClassName($root->class) === 'Rule' && in_array(Code::methodName($root), ['file', 'imagefile'], true))
+        );
+
+        if ($isFileRule) {
             $tokens = ['file-object'];
             foreach ($calls as [$name]) {
                 $tokens[] = match ($name) {
@@ -135,6 +154,42 @@ final class UploadMissingValidationRule extends AbstractPhpRule
         }
 
         return [];
+    }
+
+    private function isRuleSet(Expr\Array_ $value): bool
+    {
+        foreach ($value->items as $item) {
+            if ($item !== null && Code::arrayKey($item) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Rules built from spreads, variables, method calls or custom rule
+     * objects may well restrict the type, so the rule stays quiet.
+     */
+    private function hasUnknownParts(Expr $value): bool
+    {
+        if (! $value instanceof Expr\Array_) {
+            return ! Code::isConstant($value) && ! $value instanceof Expr\MethodCall && ! $value instanceof Expr\StaticCall;
+        }
+
+        foreach ($value->items as $item) {
+            if ($item === null) {
+                continue;
+            }
+
+            if ($item->unpack || $item->value instanceof Expr\Variable || $item->value instanceof Expr\New_
+                || ($item->value instanceof Expr\MethodCall && Code::variableName(Code::chainRoot($item->value)) === 'this')
+                || $item->value instanceof Expr\Closure || $item->value instanceof Expr\ArrowFunction) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

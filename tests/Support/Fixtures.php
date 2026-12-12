@@ -2,6 +2,7 @@
 
 namespace Yourboomax\SecurityScanner\Tests\Support;
 
+use Yourboomax\SecurityScanner\Confidence;
 use Yourboomax\SecurityScanner\Config\Config;
 use Yourboomax\SecurityScanner\Finding;
 use Yourboomax\SecurityScanner\Project\NoGit;
@@ -42,7 +43,7 @@ final class Fixtures
     public static function scan(string $fixture): ScanResult
     {
         return self::$results[$fixture] ??= (new Scanner(RuleRegistry::all(new FakeComposerAudit)))
-            ->scan(new Project(self::path($fixture), new Config, new NoGit));
+            ->scan(new Project(self::path($fixture), new Config(minConfidence: Confidence::Low), new NoGit));
     }
 
     /**

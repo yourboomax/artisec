@@ -60,6 +60,11 @@ final class SecretValue
 
         foreach (self::PATTERNS as $label => $pattern) {
             if (preg_match($pattern, $value) && ! self::looksLikeExample($value)) {
+                // A key needs a body: a header around "1234" is a placeholder.
+                if ($label === 'private key' && ! preg_match('/PRIVATE KEY(?: BLOCK)?-----\s*[A-Za-z0-9+\/=\s]{64,}/', $value)) {
+                    continue;
+                }
+
                 return $label;
             }
         }
@@ -101,7 +106,8 @@ final class SecretValue
         // ENV_NAMES, config.keys, Class\Names, validation|rules, paths and URLs.
         if (preg_match('/^[A-Z][A-Z0-9_]+$/', $value) || preg_match('/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/', $value)
             || str_contains($value, '\\') || str_contains($value, '|') || preg_match('#^(/|\./|https?://|[a-z]+:)#i', $value)
-            || preg_match('/^\$2[aby]\$\d{2}\$/', $value) || preg_match('/^\{\{.*\}\}$|^:\w+$|^%\w+%$/', $value)) {
+            || preg_match('/^\$2[aby]\$\d{2}\$/', $value) || preg_match('/^\{\{.*\}\}$|^:\w+$|^%\w+%$/', $value)
+            || preg_match('#^[a-z0-9_.-]+(/[a-z0-9_.-]+)+$#', $value) || preg_match('/^#?[a-z]+([_.-][a-z]+)+$/', $value)) {
             return false;
         }
 

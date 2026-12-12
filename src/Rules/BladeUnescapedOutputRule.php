@@ -76,14 +76,14 @@ final class BladeUnescapedOutputRule extends AbstractRule implements BladeRule
                 continue;
             }
 
-            if ($expr instanceof Expr\FuncCall && Code::funcName($expr) === 'json_encode') {
+            if ($expr instanceof Expr\FuncCall && Code::funcName($expr) === 'json_encode' && ! $this->escapesTags($expr)) {
                 $findings->report(
                     $this,
                     $file->relativePath,
                     $line,
                     sprintf('{!! %s !!} does not escape "</script>" in strings, so data inside a script tag can break out of it.', $shown),
                     Severity::Medium,
-                    Confidence::Medium,
+                    Confidence::Low,
                     'Use @json($value) or {{ Js::from($value) }}, which escape for a script context.',
                 );
 
@@ -144,6 +144,10 @@ final class BladeUnescapedOutputRule extends AbstractRule implements BladeRule
         if ($expr instanceof Expr\FuncCall) {
             $name = Code::funcName($expr);
 
+            if ($name === 'json_encode' && $this->escapesTags($expr)) {
+                return true;
+            }
+
             if ($name === 'nl2br') {
                 $argument = Code::arg($expr, 0);
 
@@ -180,17 +184,39 @@ final class BladeUnescapedOutputRule extends AbstractRule implements BladeRule
         return false;
     }
 
+    /**
+     * JSON_HEX_TAG turns < and > into \u003C and \u003E, so the output cannot
+     * close a script tag.
+     */
+    private function escapesTags(Expr\FuncCall $call): bool
+    {
+        $flags = Code::arg($call, 1);
+        $finder = new NodeFinder;
+
+        return $flags !== null && $finder->findFirst($flags, fn (Node $node): bool => $node instanceof Expr\ConstFetch && $node->name->toString() === 'JSON_HEX_TAG') !== null;
+    }
+
     private function readsRequest(Expr $expr): bool
     {
         $finder = new NodeFinder;
+        $inputMethods = ['input', 'get', 'query', 'post', 'all', 'only', 'except', 'cookie', 'header', 'string', 'str', 'route', 'fullurl', 'url', 'path'];
 
-        return $finder->findFirst($expr, function (Node $node): bool {
+        return $finder->findFirst($expr, function (Node $node) use ($inputMethods): bool {
+            // request('q') and old('q') read input, request()->user() does not.
             if ($node instanceof Expr\FuncCall) {
-                return in_array(Code::funcName($node), ['request', 'old'], true);
+                return Code::funcName($node) === 'old' || (Code::funcName($node) === 'request' && Code::args($node) !== []);
+            }
+
+            if ($node instanceof Expr\MethodCall && $node->var instanceof Expr\FuncCall && Code::funcName($node->var) === 'request') {
+                return in_array(Code::methodName($node), $inputMethods, true);
+            }
+
+            if ($node instanceof Expr\PropertyFetch && $node->var instanceof Expr\FuncCall && Code::funcName($node->var) === 'request') {
+                return true;
             }
 
             if ($node instanceof Expr\StaticCall) {
-                return in_array(Code::shortClassName($node->class), ['Request', 'Input'], true);
+                return in_array(Code::shortClassName($node->class), ['Request', 'Input'], true) && in_array(Code::methodName($node), $inputMethods, true);
             }
 
             if ($node instanceof Expr\Variable) {

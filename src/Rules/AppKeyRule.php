@@ -12,11 +12,13 @@ use Yourboomax\SecurityScanner\Php\PhpContext;
 use Yourboomax\SecurityScanner\Project\EnvFile;
 use Yourboomax\SecurityScanner\Project\Project;
 use Yourboomax\SecurityScanner\Project\SourceFile;
+use Yourboomax\SecurityScanner\Rules\Support\SecretValue;
 use Yourboomax\SecurityScanner\Severity;
 
 final class AppKeyRule extends AbstractPhpRule implements ProjectRule
 {
     /** Keys from old Laravel skeletons and tutorials, public for years. */
+    // security-ignore hardcoded-secret -- public placeholder keys this rule looks for
     private const KNOWN_KEYS = ['SomeRandomString', 'SomeRandomKey', 'base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='];
 
     protected function describe(): RuleMeta
@@ -74,7 +76,12 @@ final class AppKeyRule extends AbstractPhpRule implements ProjectRule
     {
         $key = (string) $env->get('APP_KEY');
 
-        if ($key !== '' && $this->bytes($key) >= 16) {
+        // SomeRandomString and friends are placeholders in a template, the
+        // problem is a real generated key that every install then shares.
+        $generated = str_starts_with($key, 'base64:') || SecretValue::entropy($key) >= 4.0;
+
+        if ($key !== '' && $generated && $this->bytes($key) >= 16 && ! in_array($key, self::KNOWN_KEYS, true)
+            && ! preg_match('/^SomeRandom|example|change|your/i', $key)) {
             $findings->report(
                 $this,
                 $env->relativePath,

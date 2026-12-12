@@ -92,6 +92,36 @@ final class Names
     }
 
     /**
+     * Like storedAs(), but only when the node is the stored value itself:
+     * $secret = 'x', 'secret' => 'x', const SECRET = 'x'. Hashing wrappers
+     * such as Hash::make('x') and bcrypt('x') are looked through.
+     */
+    public static function directlyStoredAs(Node $node): ?string
+    {
+        $parent = $node->getAttribute('parent');
+
+        if ($parent instanceof Node\Arg) {
+            $call = $parent->getAttribute('parent');
+            $wrapper = $call instanceof Expr\FuncCall ? Code::funcName($call) : ($call instanceof Expr\StaticCall ? Code::methodName($call) : null);
+
+            if (! in_array($wrapper, ['bcrypt', 'make', 'encrypt', 'encryptstring', 'password_hash'], true) || ! $call instanceof Node) {
+                return null;
+            }
+
+            $node = $call;
+            $parent = $call->getAttribute('parent');
+        }
+
+        return match (true) {
+            $parent instanceof Expr\Assign && $parent->expr === $node => self::targetName($parent->var),
+            $parent instanceof Node\ArrayItem && $parent->value === $node => Code::arrayKey($parent),
+            $parent instanceof Node\PropertyItem, $parent instanceof Node\Const_ => $parent->name->toString(),
+            $parent instanceof Node\Param => Code::variableName($parent->var),
+            default => null,
+        };
+    }
+
+    /**
      * "resetToken", "reset_token" and "RESET-TOKEN" all become ["reset", "token"].
      *
      * @return list<string>

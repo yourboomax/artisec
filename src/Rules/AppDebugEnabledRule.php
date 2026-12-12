@@ -81,7 +81,7 @@ final class AppDebugEnabledRule extends AbstractPhpRule implements ProjectRule
             }
 
             // A committed .env is likely what gets deployed.
-            if ($env->isTrue('APP_DEBUG') && $project->git->isTracked($env->relativePath)) {
+            if ($env->isRealEnvironment() && $env->isTrue('APP_DEBUG') && $project->git->isTracked($env->relativePath)) {
                 $findings->report(
                     $this,
                     $env->relativePath,

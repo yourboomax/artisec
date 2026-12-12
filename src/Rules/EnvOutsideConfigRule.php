@@ -31,12 +31,15 @@ final class EnvOutsideConfigRule extends AbstractPhpRule implements BladeRule
 
     public function appliesTo(SourceFile $file): bool
     {
-        return ! $file->isBlade() && ! $file->isUnder('config') && ! $file->isUnder('bootstrap') && $file->relativePath !== 'server.php';
+        // Some apps move config/ (BookStack keeps it in app/Config).
+        $inConfigFolder = (bool) preg_match('#(^|/)config/#i', $file->relativePath);
+
+        return ! $file->isBlade() && ! $inConfigFolder && ! $file->isUnder('bootstrap') && $file->relativePath !== 'server.php';
     }
 
     public function visit(Node $node, PhpContext $context): void
     {
-        if ($node instanceof Expr\FuncCall && Code::funcName($node) === 'env') {
+        if ($node instanceof Expr\FuncCall && Code::funcName($node) === 'env' && ! $this->inConfigArray($node)) {
             $context->report($this, $node, $this->message(Code::stringValue(Code::arg($node, 0))));
         }
     }
@@ -45,13 +48,23 @@ final class EnvOutsideConfigRule extends AbstractPhpRule implements BladeRule
     {
         $content = BladeUnescapedOutputRule::withoutComments($file->contents());
 
-        if (! preg_match_all('/(?<![\w$>:])\\\\?env\s*\(\s*([\'"])([A-Za-z0-9_]+)\1/', $content, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+        if (! preg_match_all('/(?<![\w$>:@])\\\\?env\s*\(\s*([\'"])([A-Za-z0-9_]+)\1/', $content, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
             return;
         }
 
         foreach ($matches as $match) {
             $findings->report($this, $file->relativePath, $file->lineAt($match[0][1]), $this->message($match[2][0]));
         }
+    }
+
+    /**
+     * A file that only returns an array is a config file wherever it lives.
+     */
+    private function inConfigArray(Node $node): bool
+    {
+        $return = Code::closest($node, Node\Stmt\Return_::class, Node\FunctionLike::class);
+
+        return $return instanceof Node\Stmt\Return_ && $return->getAttribute('parent') === null && $return->expr instanceof Expr\Array_;
     }
 
     private function message(?string $variable): string

@@ -18,12 +18,20 @@ final class Scope
     /** @var array<string, true> Variables last assigned a literal or an allow list match. */
     public array $constants = [];
 
+    /** @var array<string, array{sinks: list<Sink>, array: bool}> Request fields validated in this function. */
+    public array $validatedFields = [];
+
+    /** @var array<string, true> Variables holding the result of validate() or validated(). */
+    public array $validatedArrays = [];
+
     public function copy(): self
     {
         $copy = new self;
         $copy->tainted = $this->tainted;
         $copy->requestObjects = $this->requestObjects;
         $copy->constants = $this->constants;
+        $copy->validatedFields = $this->validatedFields;
+        $copy->validatedArrays = $this->validatedArrays;
 
         return $copy;
     }

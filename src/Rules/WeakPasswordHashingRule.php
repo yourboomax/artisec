@@ -46,7 +46,8 @@ final class WeakPasswordHashingRule extends AbstractPhpRule
 
         $input = Code::arg($node, in_array($name, ['hash', 'hash_hmac'], true) ? 1 : 0);
 
-        if ($input === null) {
+        // The Have I Been Pwned range API takes a SHA-1 prefix by design.
+        if ($input === null || stripos($context->file->contents(), 'pwnedpasswords') !== false) {
             return;
         }
 

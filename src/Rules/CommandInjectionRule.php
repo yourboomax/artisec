@@ -63,11 +63,11 @@ final class CommandInjectionRule extends AbstractPhpRule
             return;
         }
 
-        if (DynamicString::isBuilt($argument) && DynamicString::unsafeParts($argument, $context->taint->isConstantValue(...)) !== [] && ! $this->escapesEveryPart($argument, $context)) {
+        if (! $context->isOperatorCode() && DynamicString::isBuilt($argument) && DynamicString::unsafeParts($argument, fn (Expr $part): bool => $this->isKnownSafe($part, $context)) !== [] && ! $this->escapesEveryPart($argument, $context)) {
             $context->report(
                 $this,
                 $node,
-                sprintf('The command for %s is built from %s without escapeshellarg(). No user input was traced into it, check where the value comes from.', $label, $context->slice(DynamicString::unsafeParts($argument, $context->taint->isConstantValue(...))[0], 50)),
+                sprintf('The command for %s is built from %s without escapeshellarg(). No user input was traced into it, check where the value comes from.', $label, $context->slice(DynamicString::unsafeParts($argument, fn (Expr $part): bool => $this->isKnownSafe($part, $context))[0], 50)),
                 severity: Severity::Medium,
                 confidence: Confidence::Low,
             );
@@ -131,12 +131,26 @@ final class CommandInjectionRule extends AbstractPhpRule
 
     private function escapesEveryPart(Expr $argument, PhpContext $context): bool
     {
-        foreach (DynamicString::unsafeParts($argument, $context->taint->isConstantValue(...)) as $part) {
+        foreach (DynamicString::unsafeParts($argument, fn (Expr $part): bool => $this->isKnownSafe($part, $context)) as $part) {
             if (! ($part instanceof Expr\FuncCall && in_array(Code::funcName($part), ['escapeshellarg', 'escapeshellcmd'], true))) {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /**
+     * Fixed values, and input that was validated or sanitized for this sink.
+     */
+    private function isKnownSafe(Expr $part, PhpContext $context): bool
+    {
+        if ($context->taint->isConstantValue($part)) {
+            return true;
+        }
+
+        $taint = $context->taint->of($part);
+
+        return $taint !== null && $taint->isSanitizedFor(Sink::Command);
     }
 }

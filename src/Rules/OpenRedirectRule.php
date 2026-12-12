@@ -9,6 +9,7 @@ use Yourboomax\SecurityScanner\Owasp;
 use Yourboomax\SecurityScanner\Php\Code;
 use Yourboomax\SecurityScanner\Php\PhpContext;
 use Yourboomax\SecurityScanner\Php\Taint\Sink;
+use Yourboomax\SecurityScanner\Php\Taint\TaintKind;
 use Yourboomax\SecurityScanner\Rules\Support\UrlTarget;
 use Yourboomax\SecurityScanner\Severity;
 
@@ -46,6 +47,12 @@ final class OpenRedirectRule extends AbstractPhpRule
         }
 
         $taint = $context->taintOf($url, Sink::Url);
+
+        // Route parameters match [^/]+ by default, so "/".$param cannot
+        // become "//evil.test".
+        if ($taint !== null && $taint->kind === TaintKind::RouteParameter && $this->startsWithSlash($url)) {
+            return;
+        }
 
         if ($taint !== null) {
             $context->report(
@@ -108,6 +115,18 @@ final class OpenRedirectRule extends AbstractPhpRule
         }
 
         return null;
+    }
+
+    private function startsWithSlash(Expr $url): bool
+    {
+        while ($url instanceof Expr\BinaryOp\Concat) {
+            $url = $url->left;
+        }
+
+        $first = $url instanceof Node\Scalar\InterpolatedString ? ($url->parts[0] ?? null) : $url;
+        $text = $first instanceof Node\InterpolatedStringPart ? $first->value : Code::stringValue($first);
+
+        return $text !== null && str_starts_with($text, '/');
     }
 
     private function isLocationHeader(Expr $value): bool
