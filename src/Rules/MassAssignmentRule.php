@@ -1,0 +1,230 @@
+<?php
+
+namespace Yourboomax\SecurityScanner\Rules;
+
+use PhpParser\Node;
+use PhpParser\Node\Expr;
+use PhpParser\Node\Stmt;
+use PhpParser\NodeFinder;
+use Yourboomax\SecurityScanner\Confidence;
+use Yourboomax\SecurityScanner\Owasp;
+use Yourboomax\SecurityScanner\Php\Code;
+use Yourboomax\SecurityScanner\Php\PhpContext;
+use Yourboomax\SecurityScanner\Project\Project;
+use Yourboomax\SecurityScanner\Severity;
+
+final class MassAssignmentRule extends AbstractPhpRule
+{
+    /** Eloquent and query builder methods that write an array of attributes. */
+    private const WRITE_METHODS = [
+        'create', 'createquietly', 'forcecreate', 'forcecreatequietly', 'firstorcreate', 'firstornew', 'updateorcreate',
+        'fill', 'forcefill', 'update', 'updatequietly', 'insert', 'insertgetid', 'insertorignore', 'upsert',
+        'updateorinsert', 'createmany', 'createmanyquietly',
+    ];
+
+    private const FORCE_METHODS = ['forcefill', 'forcecreate', 'forcecreatequietly'];
+
+    /** Attribute names that should never be writable from a form. */
+    private const SENSITIVE_ATTRIBUTES = '/^(is_?admin|admin|role|roles|role_id|is_?super(_?admin)?|permissions?|balance|credit|credits|is_?verified|email_verified_at|verified|approved|is_?active|status|user_id|owner_id|team_id|tenant_id|password|api_token|remember_token|type|level|plan|price|amount)$/i';
+
+    /** @var array<string, array{guardedEmpty: bool, fillable: list<string>|null}|null> */
+    private array $models = [];
+
+    protected function describe(): RuleMeta
+    {
+        return new RuleMeta(
+            id: 'mass-assignment',
+            title: 'Mass assignment',
+            summary: 'Every request field is written to a model or table at once ($request->all() into create(), update() or fill()), or model protection is switched off with $guarded = [] or Model::unguard(), so a user can set columns the form never showed, such as is_admin.',
+            severity: Severity::High,
+            confidence: Confidence::Medium,
+            cwe: 915,
+            cweTitle: 'Improperly Controlled Modification of Dynamically-Determined Object Attributes',
+            owasp: Owasp::A08,
+            fix: 'Write $request->validated() or $request->only([...]) instead of $request->all(), and list writable columns in $fillable rather than emptying $guarded.',
+        );
+    }
+
+    public function visit(Node $node, PhpContext $context): void
+    {
+        if ($node instanceof Stmt\Property) {
+            $this->checkGuarded($node, $context);
+
+            return;
+        }
+
+        if ($node instanceof Expr\StaticCall && Code::methodName($node) === 'unguard' && ! $context->isDatabaseScript()) {
+            $context->report(
+                $this,
+                $node,
+                sprintf('%s::unguard() switches off mass assignment protection for every model from here on.', Code::shortClassName($node->class) ?? 'Model'),
+                severity: Severity::Medium,
+                confidence: Confidence::High,
+                fix: 'Remove the call. Seeders may use Model::unguarded(fn () => ...) so protection comes back afterwards.',
+            );
+
+            return;
+        }
+
+        if ($node instanceof Expr\New_ && $node->class instanceof Node\Name) {
+            // Plenty of classes take an array in the constructor (DTOs,
+            // collections), so only known models count here.
+            $class = (string) Code::className($node->class);
+            $model = $context->project !== null ? $this->model($context->project, $class) : null;
+
+            if (str_contains($class, '\\Models\\') || ($model !== null && ($model['guardedEmpty'] || $model['fillable'] !== null))) {
+                $this->checkWrite($node, 'new '.Code::shortClassName($node->class).'()', $class, $context);
+            }
+
+            return;
+        }
+
+        if ($node instanceof Expr\StaticCall || $node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall) {
+            $method = Code::methodName($node);
+
+            if ($method === null || ! in_array($method, self::WRITE_METHODS, true)) {
+                return;
+            }
+
+            $class = $node instanceof Expr\StaticCall ? Code::className($node->class) : null;
+            $label = $node instanceof Expr\StaticCall ? Code::shortClassName($node->class).'::'.$method.'()' : '->'.$method.'()';
+
+            $this->checkWrite($node, $label, $class, $context, in_array($method, self::FORCE_METHODS, true));
+        }
+    }
+
+    private function checkWrite(Expr\CallLike $call, string $label, ?string $class, PhpContext $context, bool $forced = false): void
+    {
+        foreach (Code::args($call) as $arg) {
+            $taint = $context->taintOf($arg->value);
+
+            if ($taint === null || ! $taint->wholeRequest) {
+                continue;
+            }
+
+            if ($forced) {
+                $context->report(
+                    $this,
+                    $call,
+                    sprintf('%s passes %s to %s, which ignores $fillable and $guarded. Every column can be set by the user.', $context->slice($arg->value, 50), 'every request field', $label),
+                    severity: Severity::Critical,
+                    confidence: Confidence::High,
+                );
+
+                return;
+            }
+
+            $model = $class !== null && $context->project !== null ? $this->model($context->project, $class) : null;
+            $assessment = $this->assess($model);
+
+            if ($assessment === null) {
+                return;
+            }
+
+            [$severity, $confidence, $detail] = $assessment;
+
+            $context->report(
+                $this,
+                $call,
+                sprintf('%s writes every request field through %s. %s', $context->slice($arg->value, 50), $label, $detail),
+                severity: $severity,
+                confidence: $confidence,
+            );
+
+            return;
+        }
+    }
+
+    /**
+     * @param  array{guardedEmpty: bool, fillable: list<string>|null}|null  $model
+     * @return array{Severity, Confidence, string}|null null when $fillable already keeps sensitive columns out
+     */
+    private function assess(?array $model): ?array
+    {
+        if ($model === null) {
+            return [Severity::High, Confidence::Medium, 'Only $fillable on the model stands between the user and columns such as is_admin.'];
+        }
+
+        if ($model['guardedEmpty']) {
+            return [Severity::High, Confidence::High, 'The model has $guarded = [], so the user can set any column, is_admin included.'];
+        }
+
+        $sensitive = array_values(array_filter($model['fillable'] ?? [], fn (string $name): bool => (bool) preg_match(self::SENSITIVE_ATTRIBUTES, $name)));
+
+        if ($sensitive !== []) {
+            return [Severity::High, Confidence::High, sprintf('$fillable on the model includes %s, so the user can set those too.', implode(', ', $sensitive))];
+        }
+
+        // A short $fillable is the protection Laravel intends, so this is not
+        // reported. A model with neither list is fully guarded by default.
+        return null;
+    }
+
+    private function checkGuarded(Stmt\Property $property, PhpContext $context): void
+    {
+        $class = $context->class();
+
+        if ($class === null || $property->isStatic()) {
+            return;
+        }
+
+        foreach ($property->props as $item) {
+            if ($item->name->toString() !== 'guarded' || ! $item->default instanceof Expr\Array_ || $item->default->items !== []) {
+                continue;
+            }
+
+            if (! $class->isModel() && ! str_contains((string) $class->parent, 'Model')) {
+                continue;
+            }
+
+            $context->report(
+                $this,
+                $property,
+                sprintf('%s sets $guarded = [], so any create(), update() or fill() with unfiltered input can write every column.', $class->shortName() ?? 'This model'),
+                severity: Severity::Low,
+                confidence: Confidence::Medium,
+                fix: 'List writable columns in $fillable instead, or make sure every write uses $request->validated().',
+            );
+        }
+    }
+
+    /**
+     * What the model declares about mass assignment, read from its class file.
+     *
+     * @return array{guardedEmpty: bool, fillable: list<string>|null}|null
+     */
+    private function model(Project $project, string $class): ?array
+    {
+        $key = $project->root.'|'.$class;
+
+        if (array_key_exists($key, $this->models)) {
+            return $this->models[$key];
+        }
+
+        $ast = $project->classFile($class)?->ast();
+
+        if ($ast === null) {
+            return $this->models[$key] = null;
+        }
+
+        $info = ['guardedEmpty' => false, 'fillable' => null];
+        $finder = new NodeFinder;
+
+        foreach ($finder->findInstanceOf($ast, Node\PropertyItem::class) as $item) {
+            $name = $item->name->toString();
+
+            if ($name === 'guarded' && $item->default instanceof Expr\Array_ && $item->default->items === []) {
+                $info['guardedEmpty'] = true;
+            }
+
+            if ($name === 'fillable' && $item->default instanceof Expr\Array_) {
+                $info['fillable'] = array_values(array_filter(array_map(
+                    fn (?Node\ArrayItem $entry): ?string => $entry !== null ? Code::stringValue($entry->value) : null,
+                    $item->default->items,
+                )));
+            }
+        }
+
+        return $this->models[$key] = $info;
+    }
+}
