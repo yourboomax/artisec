@@ -39,7 +39,7 @@ $files = new RecursiveIteratorIterator(new RecursiveCallbackFilterIterator(
 
 foreach ($files as $file) {
     /** @var SplFileInfo $file */
-    if (! preg_match('/\.(php|md|json|yml|yaml|neon|xml|svg)$|^(LICENSE|laravel-security-scanner|pre-push)$/', $file->getFilename())) {
+    if (! preg_match('/\.(php|md|json|yml|yaml|neon|xml|svg)$|^(LICENSE|artisec|pre-push)$/', $file->getFilename())) {
         continue;
     }
 

@@ -1,6 +1,6 @@
-# Laravel Security Scanner
+# Artisec
 
-[![CI](https://github.com/yourboomax/laravel-security-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/yourboomax/laravel-security-scanner/actions/workflows/ci.yml)
+[![CI](https://github.com/yourboomax/artisec/actions/workflows/ci.yml/badge.svg)](https://github.com/yourboomax/artisec/actions/workflows/ci.yml)
 [![PHP](https://img.shields.io/badge/PHP-8.2%20to%208.5-777bb4)](composer.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![OWASP Top 10:2025](https://img.shields.io/badge/OWASP-Top%2010%3A2025-black)](https://top10.owasp.org/2025/)
@@ -27,23 +27,23 @@ General purpose PHP scanners do not know that `$request->all()` is every form fi
 Inside a Laravel app:
 
 ```bash
-composer require --dev yourboomax/laravel-security-scanner
-vendor/bin/laravel-security-scanner scan
+composer require --dev yourboomax/artisec
+vendor/bin/artisec scan
 ```
 
 On any Laravel project without adding it as a dependency:
 
 ```bash
-composer global require yourboomax/laravel-security-scanner
-laravel-security-scanner scan /path/to/laravel-app
+composer global require yourboomax/artisec
+artisec scan /path/to/laravel-app
 ```
 
 Or from a clone of this repository:
 
 ```bash
-git clone https://github.com/yourboomax/laravel-security-scanner.git
-cd laravel-security-scanner && composer install
-php bin/laravel-security-scanner scan /path/to/laravel-app
+git clone https://github.com/yourboomax/artisec.git
+cd artisec && composer install
+php bin/artisec scan /path/to/laravel-app
 ```
 
 Requires PHP 8.2 or newer to run. The app you scan can be any Laravel version the PHP parser understands, Laravel 5 included.
@@ -51,11 +51,11 @@ Requires PHP 8.2 or newer to run. The app you scan can be any Laravel version th
 ## Usage
 
 ```text
-vendor/bin/laravel-security-scanner scan [path] [options]
+vendor/bin/artisec scan [path] [options]
 
   -f, --format=FORMAT         console (default), json, sarif or markdown
   -o, --output=FILE           write the report to a file (a console summary still goes to stderr)
-  -c, --config=FILE           config file (default: laravel-security-scanner.json in the project root)
+  -c, --config=FILE           config file (default: artisec.json in the project root)
   -b, --baseline=FILE         ignore findings listed in this baseline
       --generate-baseline     write every current finding to the baseline and exit 0
       --fail-on=SEVERITY      exit 1 when an issue is this severe or worse (default: high, or "none")
@@ -64,7 +64,7 @@ vendor/bin/laravel-security-scanner scan [path] [options]
       --skip-rule=ID          skip this rule (repeatable)
       --no-audit              skip composer audit
 
-vendor/bin/laravel-security-scanner rules     list every rule
+vendor/bin/artisec rules     list every rule
 ```
 
 Exit codes: `0` when nothing reaches `--fail-on`, `1` when something does, `2` on errors such as a bad option or an unreadable config.
@@ -100,15 +100,15 @@ APP_DEBUG=true # security-ignore app-debug-enabled -- staging behind VPN
 Adopting the scanner on an existing app? Accept today's findings and only fail on new ones:
 
 ```bash
-vendor/bin/laravel-security-scanner scan --generate-baseline
-git add laravel-security-scanner-baseline.json
+vendor/bin/artisec scan --generate-baseline
+git add artisec-baseline.json
 ```
 
 The baseline file in the project root is picked up automatically. Entries are matched by rule, file and the code on the line, not by line number, so they survive edits above them.
 
 ### Configuration
 
-Optional, in `laravel-security-scanner.json` in the project root:
+Optional, in `artisec.json` in the project root:
 
 ```json
 {
@@ -120,7 +120,7 @@ Optional, in `laravel-security-scanner.json` in the project root:
   },
   "fail_on": "high",
   "min_confidence": "medium",
-  "baseline": "laravel-security-scanner-baseline.json",
+  "baseline": "artisec-baseline.json",
   "composer_audit": true
 }
 ```
@@ -155,7 +155,7 @@ jobs:
         with:
           php-version: '8.4'
       - run: composer install --no-interaction --no-progress
-      - run: vendor/bin/laravel-security-scanner scan --format=sarif --output=security.sarif
+      - run: vendor/bin/artisec scan --format=sarif --output=security.sarif
       - uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
@@ -165,7 +165,7 @@ jobs:
 Or use the repository as an action without touching `composer.json`, see [examples/github-actions/security-scan-action.yml](examples/github-actions/security-scan-action.yml):
 
 ```yaml
-- uses: yourboomax/laravel-security-scanner@main
+- uses: yourboomax/artisec@main
   with:
     fail-on: high
 ```
@@ -173,8 +173,8 @@ Or use the repository as an action without touching `composer.json`, see [exampl
 ### Other CI systems
 
 ```bash
-vendor/bin/laravel-security-scanner scan --format=json --output=security.json --fail-on=high
-vendor/bin/laravel-security-scanner scan --format=markdown --output=security.md   # for a merge request comment
+vendor/bin/artisec scan --format=json --output=security.json --fail-on=high
+vendor/bin/artisec scan --format=markdown --output=security.md   # for a merge request comment
 ```
 
 ## Rules
@@ -230,7 +230,7 @@ MIT, see [LICENSE](LICENSE).
 
 ## Bahasa Indonesia
 
-Laravel Security Scanner adalah pemindai keamanan statis khusus Laravel. Kode dibaca sebagai AST (bukan regex), lalu input dari request ditelusuri sampai ke tempat berbahaya seperti query SQL mentah, perintah shell, redirect, path file, HTML dan model.
+Artisec adalah pemindai keamanan statis khusus Laravel. Kode dibaca sebagai AST (bukan regex), lalu input dari request ditelusuri sampai ke tempat berbahaya seperti query SQL mentah, perintah shell, redirect, path file, HTML dan model.
 
 Setiap temuan berisi file dan baris, tingkat keparahan (severity), tingkat keyakinan (confidence), saran perbaikan, CWE, kategori OWASP Top 10:2025, dan tautan ke halaman penjelasan berisi contoh kode rentan dan kode yang sudah diperbaiki.
 
@@ -239,15 +239,15 @@ Setiap temuan berisi file dan baris, tingkat keparahan (severity), tingkat keyak
 Di dalam aplikasi Laravel:
 
 ```bash
-composer require --dev yourboomax/laravel-security-scanner
-vendor/bin/laravel-security-scanner scan
+composer require --dev yourboomax/artisec
+vendor/bin/artisec scan
 ```
 
 Untuk memindai proyek lain tanpa menambahkannya sebagai dependency:
 
 ```bash
-composer global require yourboomax/laravel-security-scanner
-laravel-security-scanner scan /path/ke/aplikasi-laravel
+composer global require yourboomax/artisec
+artisec scan /path/ke/aplikasi-laravel
 ```
 
 ### Hal penting

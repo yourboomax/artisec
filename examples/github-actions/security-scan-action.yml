@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: yourboomax/laravel-security-scanner@main
+      - uses: yourboomax/artisec@main
         with:
           fail-on: high
           min-confidence: medium

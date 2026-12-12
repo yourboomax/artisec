@@ -1,7 +1,7 @@
 # Copy to .github/workflows/security-scan.yml in your Laravel app.
 #
 # Installs the scanner as a dev dependency (composer require --dev
-# yourboomax/laravel-security-scanner), scans on every push and pull request,
+# yourboomax/artisec), scans on every push and pull request,
 # and shows the results in the Security tab under Code scanning.
 name: Security scan
 
@@ -33,7 +33,7 @@ jobs:
         run: composer install --no-interaction --no-progress --prefer-dist
 
       - name: Scan
-        run: vendor/bin/laravel-security-scanner scan . --format=sarif --output=security.sarif --fail-on=high
+        run: vendor/bin/artisec scan . --format=sarif --output=security.sarif --fail-on=high
 
       # Upload even when the scan failed, that is when the report matters most.
       - name: Upload to code scanning
@@ -41,4 +41,4 @@ jobs:
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: security.sarif
-          category: laravel-security-scanner
+          category: artisec

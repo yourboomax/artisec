@@ -1,6 +1,6 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "yourboomax/laravel-security-scanner",
+    "name": "yourboomax/artisec",
     "description": "Static security scanner for Laravel apps. AST based rules with taint tracking, SARIF output for GitHub code scanning, baseline and CI friendly exit codes.",
     "keywords": [
         "laravel",
@@ -46,7 +46,7 @@
         }
     },
     "bin": [
-        "bin/laravel-security-scanner"
+        "bin/artisec"
     ],
     "scripts-descriptions": {
         "check": "Run every CI check in CI order (Pint, PHPStan, tests, self scan). The pre-push hook runs this.",
@@ -74,7 +74,7 @@
         ],
         "analyse": "phpstan analyse --no-progress --memory-limit=512M",
         "test": "pest",
-        "self-scan": "@php bin/laravel-security-scanner scan . --no-audit --fail-on=low --min-confidence=low",
+        "self-scan": "@php bin/artisec scan . --no-audit --fail-on=low --min-confidence=low",
         "post-install-cmd": [
             "@php tools/install-git-hooks.php"
         ]
