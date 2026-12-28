@@ -1,3 +1,57 @@
+<p align="center">
+  <img src="docs/assets/logo.svg" width="155" alt="Artisec · Ikhtisar">
+</p>
+
+# Artisec · Ikhtisar
+
+Artisec menganalisis kode Laravel secara statis dan menyajikan laporan untuk membantu tim menentukan prioritas perbaikan.
+
+![PHP 8.2+](https://img.shields.io/badge/PHP-8.2%2B-215a78) ![Laravel](https://img.shields.io/badge/Laravel-663b90) ![SARIF](https://img.shields.io/badge/SARIF-106251)
+
+**[PRD dan status fitur](docs/PRD.md) · [Diagram sistem](docs/DIAGRAM.md) · [Dokumentasi](#dokumentasi)**
+
+## Ringkasan PRD
+
+Tingkat keparahan menunjukkan dampak jika temuan benar. Tingkat keyakinan menunjukkan seberapa kuat buktinya. Tinjau keduanya sebelum memutuskan perbaikan.
+
+- **Temuan:** Sertakan lokasi dan saran perbaikan.
+- **Keyakinan:** Pisahkan keyakinan dari dampak.
+- **Laporan:** Sediakan keluaran konsol, JSON, Markdown dan SARIF.
+
+## Arsitektur
+
+```mermaid
+flowchart LR
+    N0[Analisis statis] --> N1[Temuan] --> N2[Laporan] --> N3[Tinjauan]
+```
+
+[Lihat arsitektur, alur pengguna dan Struktur data](docs/DIAGRAM.md).
+
+## Dokumentasi
+
+- [Kebutuhan produk](docs/PRD.md) · [Diagram dan alur](docs/DIAGRAM.md)
+- [Kontribusi](CONTRIBUTING.md) · [Keamanan](SECURITY.md) · [Lisensi](LICENSE)
+
+## Menjalankan secara lokal
+
+Untuk membaca dokumentasi, buka pratinjau Markdown dan [contoh tampilan konsol](docs/images/console.svg). Tidak perlu menjalankan aplikasi lain.
+
+Ikuti [panduan kontribusi](CONTRIBUTING.md) bila menyiapkan lingkungan pengembangan sendiri.
+
+## Struktur folder
+
+| Lokasi | Isi |
+| --- | --- |
+| `src/Report/` | Format laporan |
+| `docs/` | Dokumentasi dan ilustrasi |
+| `tests/` | Skenario pengujian |
+
+## Pengujian
+
+Bandingkan representasi temuan yang sama dalam beberapa format menggunakan data sintetis. Laporkan masalah sensitif melalui [kebijakan keamanan](SECURITY.md).
+
+---
+
 # Artisec
 
 [![CI](https://github.com/yourboomax/artisec/actions/workflows/ci.yml/badge.svg)](https://github.com/yourboomax/artisec/actions/workflows/ci.yml)
